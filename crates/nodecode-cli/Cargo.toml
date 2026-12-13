@@ -1,0 +1,7 @@
+[package]
+name = "nodecode-cli"
+version = "0.0.1"
+edition = "2024"
+
+[dependencies]
+nodecode-core = { path = "../nodecode-core" }
