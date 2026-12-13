@@ -1,7 +1,9 @@
 [package]
 name = "nodecode-tui"
-version = "0.0.1"
+version = "0.0.4"
 edition = "2024"
 
 [dependencies]
+crossterm = "0.28"
+ratatui = "0.29"
 nodecode-core = { path = "../nodecode-core" }

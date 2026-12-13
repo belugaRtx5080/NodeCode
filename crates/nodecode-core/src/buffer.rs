@@ -35,6 +35,40 @@ impl TextBuffer {
         })
     }
 
+    pub fn insert_char(&mut self, row: usize, col: usize, ch: char) {
+        if let Some(line) = self.lines.get_mut(row) {
+            let idx = col.min(line.len());
+            line.insert(idx, ch);
+        }
+    }
+
+    pub fn insert_newline(&mut self, row: usize, col: usize) {
+        if let Some(line) = self.lines.get_mut(row) {
+            let idx = col.min(line.len());
+            let rest = line.split_off(idx);
+            self.lines.insert(row + 1, rest);
+        }
+    }
+
+    /// Deletes one character backward; returns updated (row, col)
+    pub fn backspace(&mut self, row: usize, col: usize) -> (usize, usize) {
+        if col > 0 {
+            if let Some(line) = self.lines.get_mut(row) {
+                let idx = col.min(line.len());
+                if idx > 0 {
+                    line.remove(idx - 1);
+                    return (row, idx - 1);
+                }
+            }
+        } else if row > 0 {
+            let current = self.lines.remove(row);
+            let prev_len = self.lines[row - 1].len();
+            self.lines[row - 1].push_str(&current);
+            return (row - 1, prev_len);
+        }
+        (row, col)
+    }
+
     pub fn total_lines(&self) -> u64 {
         self.lines.len() as u64
     }
