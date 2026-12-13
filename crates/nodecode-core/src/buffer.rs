@@ -1,0 +1,65 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub struct TextBuffer {
+    pub path: Option<PathBuf>,
+    pub lines: Vec<String>,
+    saved_lines: u64,
+    saved_bytes: u64,
+}
+
+impl TextBuffer {
+    pub fn empty() -> Self {
+        Self {
+            path: None,
+            lines: vec![String::new()],
+            saved_lines: 0,
+            saved_bytes: 0,
+        }
+    }
+
+    pub fn from_file(path: impl AsRef<Path>) -> std::io::Result<Self> {
+        let path_buf = path.as_ref().to_path_buf();
+        let content = fs::read_to_string(&path_buf)?;
+        let mut lines: Vec<String> = content.lines().map(String::from).collect();
+        if lines.is_empty() {
+            lines.push(String::new());
+        }
+        let saved_lines = lines.len() as u64;
+        let saved_bytes = content.len() as u64;
+        Ok(Self {
+            path: Some(path_buf),
+            lines,
+            saved_lines,
+            saved_bytes,
+        })
+    }
+
+    pub fn total_lines(&self) -> u64 {
+        self.lines.len() as u64
+    }
+
+    pub fn total_bytes(&self) -> u64 {
+        let text_bytes: u64 = self.lines.iter().map(|l| l.len() as u64).sum();
+        let newlines = self.lines.len().saturating_sub(1) as u64;
+        text_bytes + newlines
+    }
+
+    /// Saves the buffer and returns (new_lines_written, new_bytes_written)
+    pub fn save(&mut self) -> std::io::Result<(u64, u64)> {
+        let Some(ref path) = self.path else {
+            return Err(std::io::Error::other("No file path set"));
+        };
+        let joined = self.lines.join("\n");
+        fs::write(path, &joined)?;
+
+        let current_lines = self.total_lines();
+        let current_bytes = self.total_bytes();
+        let added_lines = current_lines.saturating_sub(self.saved_lines);
+        let added_bytes = current_bytes.saturating_sub(self.saved_bytes);
+
+        self.saved_lines = current_lines;
+        self.saved_bytes = current_bytes;
+        Ok((added_lines, added_bytes))
+    }
+}
