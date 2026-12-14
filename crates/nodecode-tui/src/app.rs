@@ -1,9 +1,11 @@
 use nodecode_core::buffer::TextBuffer;
 use nodecode_core::format::{format_bytes, format_commas};
 use nodecode_core::runner::run_file;
+use nodecode_core::search::{find_all, SearchMatch};
 use nodecode_core::stats::{Period, StatsStore};
 use nodecode_core::tree::{scan_workspace, TreeEntry};
 use ratatui::layout::Rect;
+use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -13,8 +15,16 @@ pub enum Focus {
     Tree,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ModalMode {
+    NewFile,
+    Find,
+}
+
 #[derive(Default, Clone, Copy)]
 pub struct Hitboxes {
+    pub btn_new: Rect,
+    pub btn_find: Rect,
     pub btn_files: Rect,
     pub btn_stats: Rect,
     pub btn_run: Rect,
@@ -34,6 +44,10 @@ pub struct App {
     pub focus: Focus,
     pub show_stats: bool,
     pub selected_period: Period,
+    pub modal: Option<ModalMode>,
+    pub modal_input: String,
+    pub search_matches: Vec<SearchMatch>,
+    pub search_idx: usize,
     pub ext: String,
     pub row: usize,
     pub col: usize,
@@ -47,7 +61,7 @@ impl App {
     pub fn new(path: Option<String>) -> io::Result<Self> {
         let store = StatsStore::default_store()?;
         let entries = scan_workspace(".", 3);
-        let hint = "Click top buttons or use F1:Stats F2:Files F5:Run".to_string();
+        let hint = "Click top buttons or F1:Stats F2:Files F3:Undo F4:Find F5:Run".to_string();
 
         let (buffer, ext) = match path {
             Some(p) => {
@@ -78,6 +92,10 @@ impl App {
             focus: Focus::Editor,
             show_stats: false,
             selected_period: Period::AllTime,
+            modal: None,
+            modal_input: String::new(),
+            search_matches: Vec::new(),
+            search_idx: 0,
             ext,
             row: 0,
             col: 0,
@@ -86,6 +104,58 @@ impl App {
             runner_output: None,
             hitboxes: Hitboxes::default(),
         })
+    }
+
+    pub fn open_modal(&mut self, mode: ModalMode) {
+        self.show_stats = false;
+        self.modal = Some(mode);
+        self.modal_input.clear();
+    }
+
+    pub fn submit_modal(&mut self) {
+        let Some(mode) = self.modal else { return };
+        let input = self.modal_input.trim().to_string();
+        match mode {
+            ModalMode::NewFile => {
+                self.modal = None;
+                if input.is_empty() {
+                    return;
+                }
+                let path = Path::new(&input);
+                if let Some(parent) = path.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    let _ = fs::create_dir_all(parent);
+                }
+                if !path.exists() {
+                    let _ = fs::write(path, "");
+                }
+                self.entries = scan_workspace(".", 3);
+                self.open_path(path);
+            }
+            ModalMode::Find => {
+                if input.is_empty() {
+                    self.modal = None;
+                    return;
+                }
+                self.search_matches = find_all(&self.buffer.lines, &input);
+                if self.search_matches.is_empty() {
+                    self.status_msg = format!("No matches for '{input}'");
+                } else {
+                    self.search_idx %= self.search_matches.len();
+                    let m = self.search_matches[self.search_idx];
+                    self.row = m.row;
+                    self.col = m.col;
+                    self.status_msg = format!(
+                        "Match {}/{} for '{}'",
+                        self.search_idx + 1,
+                        self.search_matches.len(),
+                        input
+                    );
+                    self.search_idx = (self.search_idx + 1) % self.search_matches.len();
+                }
+            }
+        }
     }
 
     pub fn open_path(&mut self, path: &Path) {
@@ -101,6 +171,7 @@ impl App {
             self.scroll_y = 0;
             self.focus = Focus::Editor;
             self.show_stats = false;
+            self.search_matches.clear();
             self.status_msg = format!("Opened {}", path.display());
         }
     }
@@ -127,23 +198,6 @@ impl App {
         }
     }
 
-    pub fn execute_current(&mut self) {
-        self.save();
-        let Some(ref path) = self.buffer.path else {
-            return;
-        };
-        let res = run_file(path);
-        let status = if res.success { "OK" } else { "ERR" };
-        let title = format!(
-            " RUNNER [{} │ {} ms] (Esc to close) ",
-            status,
-            format_commas(res.duration_ms as u64)
-        );
-        self.runner_output = Some((title, res.output));
-    }
-}
-
-impl App {
     pub fn undo(&mut self) {
         if let Some((r, c)) = self.buffer.undo(self.row, self.col) {
             self.row = r;
@@ -158,5 +212,20 @@ impl App {
             self.col = c;
             self.status_msg = "Redo applied".into();
         }
+    }
+
+    pub fn execute_current(&mut self) {
+        self.save();
+        let Some(ref path) = self.buffer.path else {
+            return;
+        };
+        let res = run_file(path);
+        let status = if res.success { "OK" } else { "ERR" };
+        let title = format!(
+            " RUNNER [{} │ {} ms] (Esc to close) ",
+            status,
+            format_commas(res.duration_ms as u64)
+        );
+        self.runner_output = Some((title, res.output));
     }
 }

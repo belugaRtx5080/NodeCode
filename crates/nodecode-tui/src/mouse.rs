@@ -1,4 +1,4 @@
-use crate::app::{App, Focus};
+use crate::app::{App, Focus, ModalMode};
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use nodecode_core::stats::Period;
 use ratatui::layout::{Position, Rect};
@@ -17,17 +17,21 @@ pub fn handle_mouse(app: &mut App, mouse: MouseEvent) -> bool {
             if contains(app.hitboxes.btn_quit, x, y) {
                 return true;
             }
+            if contains(app.hitboxes.btn_new, x, y) {
+                app.open_modal(ModalMode::NewFile);
+                return false;
+            }
+            if contains(app.hitboxes.btn_find, x, y) {
+                app.open_modal(ModalMode::Find);
+                return false;
+            }
             if contains(app.hitboxes.btn_stats, x, y) {
                 app.show_stats = !app.show_stats;
                 return false;
             }
             if contains(app.hitboxes.btn_files, x, y) {
                 app.show_stats = false;
-                app.focus = if app.focus == Focus::Editor {
-                    Focus::Tree
-                } else {
-                    Focus::Editor
-                };
+                app.focus = if app.focus == Focus::Editor { Focus::Tree } else { Focus::Editor };
                 return false;
             }
             if contains(app.hitboxes.btn_run, x, y) {

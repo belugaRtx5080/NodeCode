@@ -37,14 +37,15 @@ pub fn render_top_bar(f: &mut Frame, app: &mut App, area: Rect) {
     let cols = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
-            Constraint::Min(20),
-            Constraint::Length(11),
-            Constraint::Length(11),
-            Constraint::Length(12),
+            Constraint::Min(14),
+            Constraint::Length(9),
+            Constraint::Length(9),
+            Constraint::Length(9),
+            Constraint::Length(9),
             Constraint::Length(10),
-            Constraint::Length(10),
-            Constraint::Length(10),
-            Constraint::Length(10),
+            Constraint::Length(9),
+            Constraint::Length(9),
+            Constraint::Length(9),
         ])
         .split(area);
 
@@ -56,7 +57,7 @@ pub fn render_top_bar(f: &mut Frame, app: &mut App, area: Rect) {
         .unwrap_or("[untitled]");
 
     let info = format!(
-        " NODECODE v0.0.8 │ {} │ {} lines ({}) ",
+        " NODECODE v0.0.9 │ {} │ {} lines ({}) ",
         file_label,
         format_commas(app.buffer.total_lines()),
         format_bytes(app.buffer.total_bytes())
@@ -66,19 +67,23 @@ pub fn render_top_bar(f: &mut Frame, app: &mut App, area: Rect) {
         .block(Block::default().borders(Borders::ALL).title(" WORKSPACE "));
     f.render_widget(title_box, cols[0]);
 
-    app.hitboxes.btn_files = cols[1];
-    app.hitboxes.btn_stats = cols[2];
-    app.hitboxes.btn_run = cols[3];
-    app.hitboxes.btn_undo = cols[4];
-    app.hitboxes.btn_save = cols[5];
-    app.hitboxes.btn_quit = cols[6];
+    app.hitboxes.btn_new = cols[1];
+    app.hitboxes.btn_find = cols[2];
+    app.hitboxes.btn_files = cols[3];
+    app.hitboxes.btn_stats = cols[4];
+    app.hitboxes.btn_run = cols[5];
+    app.hitboxes.btn_undo = cols[6];
+    app.hitboxes.btn_save = cols[7];
+    app.hitboxes.btn_quit = cols[8];
 
-    draw_button(f, cols[1], " FILES ", !app.show_stats && app.focus == Focus::Tree, Color::Rgb(96, 165, 250));
-    draw_button(f, cols[2], " STATS ", app.show_stats, Color::Rgb(167, 139, 250));
-    draw_button(f, cols[3], " RUN F5 ", false, Color::Rgb(52, 211, 153));
-    draw_button(f, cols[4], " UNDO ", false, Color::Rgb(148, 163, 184));
-    draw_button(f, cols[5], " SAVE ", false, Color::Rgb(251, 191, 36));
-    draw_button(f, cols[6], " QUIT ", false, Color::Rgb(248, 113, 113));
+    draw_button(f, cols[1], " + NEW ", false, Color::Rgb(56, 189, 248));
+    draw_button(f, cols[2], " FIND ", false, Color::Rgb(251, 191, 36));
+    draw_button(f, cols[3], " FILES ", !app.show_stats && app.focus == Focus::Tree, Color::Rgb(96, 165, 250));
+    draw_button(f, cols[4], " STATS ", app.show_stats, Color::Rgb(167, 139, 250));
+    draw_button(f, cols[5], " RUN F5 ", false, Color::Rgb(52, 211, 153));
+    draw_button(f, cols[6], " UNDO ", false, Color::Rgb(148, 163, 184));
+    draw_button(f, cols[7], " SAVE ", false, Color::Rgb(251, 191, 36));
+    draw_button(f, cols[8], " QUIT ", false, Color::Rgb(248, 113, 113));
 }
 
 fn draw_button(f: &mut Frame, area: Rect, label: &str, active: bool, accent: Color) {
@@ -202,7 +207,7 @@ fn render_right_panes(f: &mut Frame, app: &mut App, area: Rect) {
         f.render_widget(runner, right_chunks[1]);
     }
 
-    if app.focus == Focus::Editor {
+    if app.focus == Focus::Editor && app.modal.is_none() {
         let cursor_x = right_chunks[0].x + 1 + 7 + app.col as u16;
         let cursor_y = right_chunks[0].y + 1 + (app.row - app.scroll_y) as u16;
         f.set_cursor_position((cursor_x, cursor_y));

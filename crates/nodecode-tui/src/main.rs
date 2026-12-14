@@ -1,5 +1,6 @@
 mod app;
 mod input;
+mod modal;
 mod mouse;
 mod stats_ui;
 mod ui;
@@ -46,6 +47,7 @@ fn run_loop(
             } else {
                 ui::draw(f, app);
             }
+            modal::draw_modal(f, app);
         })?;
         match event::read()? {
             Event::Key(key) if input::handle_key(app, key) => break,

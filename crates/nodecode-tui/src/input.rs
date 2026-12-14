@@ -1,10 +1,23 @@
-use crate::app::{App, Focus};
+use crate::app::{App, Focus, ModalMode};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use nodecode_core::stats::Period;
 
 /// Returns `true` if the application should exit.
 pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
     if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
+        return false;
+    }
+
+    if app.modal.is_some() {
+        match key.code {
+            KeyCode::Esc => app.modal = None,
+            KeyCode::Enter => app.submit_modal(),
+            KeyCode::Backspace => {
+                app.modal_input.pop();
+            }
+            KeyCode::Char(c) => app.modal_input.push(c),
+            _ => {}
+        }
         return false;
     }
 
@@ -24,6 +37,10 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
             app.undo();
             return false;
         }
+        KeyCode::F(4) => {
+            app.open_modal(ModalMode::Find);
+            return false;
+        }
         KeyCode::F(5) => {
             app.show_stats = false;
             app.execute_current();
@@ -39,6 +56,8 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
             KeyCode::Char('s' | 'S') => app.save(),
             KeyCode::Char('z' | 'Z') => app.undo(),
             KeyCode::Char('y' | 'Y') => app.redo(),
+            KeyCode::Char('f' | 'F') => app.open_modal(ModalMode::Find),
+            KeyCode::Char('n' | 'N') => app.open_modal(ModalMode::NewFile),
             KeyCode::Char('t' | 'T') => app.show_stats = !app.show_stats,
             KeyCode::Char('e' | 'E') => {
                 app.show_stats = false;
