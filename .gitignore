@@ -1,5 +1,21 @@
+# Build outputs
 /target/
 target/
+
+# Local stats, logs & databases
+/stats/
+stats/
+*.log
 *.db
+*.sqlite
 *.jsonl
+
+# Scratch & manual test files
+scratch.*
+test.*
+*.tmp
+
+# Editor & OS files
 .zed/
+.vscode/
+.DS_Store
