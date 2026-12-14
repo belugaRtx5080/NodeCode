@@ -1,4 +1,5 @@
 #pragma once
+#include "git_status.hpp"
 #include "nodecode.h"
 #include <algorithm>
 #include <cstdio>
@@ -41,6 +42,7 @@ class Workspace {
 public:
     std::vector<FileItem> tree;
     std::set<std::string> collapsed_dirs;
+    GitInfo git;
     std::vector<TabEntry> tabs;
     size_t active_tab = 0, tree_scroll = 0, selected_tree_idx = 0;
     bool show_sidebar = true, show_minimap = true, show_stats = false, show_runner = false;
@@ -61,7 +63,10 @@ public:
     RectF sidebar_rect{}, editor_rect{}, minimap_rect{}, tab_rects[8]{}, tab_close_rects[8]{}, period_cards[4]{};
 
     void scan_files(const fs::path& dir = ".", int depth = 0) {
-        if (depth == 0) tree.clear();
+        if (depth == 0) {
+            tree.clear();
+            git = query_git_info();
+        }
         if (depth > 4 || !fs::exists(dir)) return;
         std::vector<fs::directory_entry> items;
         for (const auto& e : fs::directory_iterator(dir)) {
@@ -238,6 +243,7 @@ public:
         if (tabs.empty()) return;
         nc_save(current().session);
         current().dirty = false;
+        git = query_git_info();
         status_text = "Saved";
     }
 
@@ -247,8 +253,8 @@ public:
         std::string p = current().path, cmd;
         if (p.ends_with(".rs")) cmd = fs::exists("Cargo.toml") ? "cargo run 2>&1" : ("rustc '" + p + "' -o /tmp/nc_bin && /tmp/nc_bin 2>&1");
         else if (p.ends_with(".cpp")) cmd = "g++ -std=c++20 -O2 '" + p + "' -o /tmp/nc_cpp && /tmp/nc_cpp 2>&1";
-        else if (p.ends_with(".c")) cmd = "gcc -O2 '" + p + "' -o /tmp/nc_c && /tmp/nc_c 2>&1";
-        else if (p.ends_with(".py")) cmd = "python3 '" + p + "' 2>&1";
+ else if (p.ends_with(".c")) cmd = "gcc -O2 '" + p + "' -o /tmp/nc_c && /tmp/nc_c 2>&1";
+else if (p.ends_with(".py")) cmd = "python3 '" + p + "' 2>&1";
 else { runner_output = "No runner for " + p; show_runner = true; return; }
 runner_output.clear();
 if (FILE* pipe = popen(cmd.c_str(), "r")) {

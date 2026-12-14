@@ -21,7 +21,6 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
     const float side_w = ws.show_sidebar ? std::floor(r.cw() * 28.0f) : 0.0f;
     const float body_h = (float)h - tab_h - foot_h;
 
-    // 1. Unified Zed Left Explorer
     if (ws.show_sidebar) {
         ws.sidebar_rect = {0, 0, side_w, (float)h - foot_h};
         r.rect(0, 0, side_w, (float)h - foot_h, BG_SIDEBAR);
@@ -56,10 +55,15 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
             if (item.is_dir) marker = ws.collapsed_dirs.contains(item.full_path) ? "> " : "v ";
             std::string lbl = std::string(item.depth * 2, ' ') + marker + item.name;
             r.text(12.0f, iy, lbl, (open || hovered) ? TEXT_MAIN : TEXT_DIM);
+
+            if (auto it = ws.git.file_badges.find(item.full_path); it != ws.git.file_badges.end()) {
+                char badge_str[2] = {it->second, '\0'};
+                Color4 bc = (it->second == 'U' || it->second == 'A') ? GREEN : AMBER;
+                r.text(side_w - r.cw() * 2.2f, iy, badge_str, bc);
+            }
         }
     }
 
-    // 2. Unified Monochrome Top Tab Bar
     float mx = side_w, mw = (float)w - side_w;
     r.rect(mx, 0, mw, tab_h, BG_SIDEBAR);
     r.rect(mx, tab_h - 1.0f, mw, 1.0f, BORDER);
@@ -109,7 +113,6 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
     draw_top_action(ws.btn_save,    14.0f, "Save",    false);
     draw_top_action(ws.btn_stats,   14.0f, "Stats",   ws.show_stats);
 
-    // 3. Main Canvas (Unified Stats or Code Editor)
     ws.editor_rect = {mx, tab_h, mw, body_h};
     if (ws.show_stats && !ws.tabs.empty()) {
         NcSession* sess = ws.current().session;
@@ -165,24 +168,27 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         auto [sel_start, sel_end] = tab.ordered_sel();
 
         for (size_t i = 0; i <= vis_rows && (base_row + i) < total; ++i) {
- size_t r_idx = base_row + i;
-float ry = std::floor(code_top + 8.0f + (float)i * r.lh() - sub_offset);
-if (ry < code_top - r.lh() || ry > code_top + code_h) continue;
-if (r_idx == tab.row) r.rect(mx, ry, code_w, r.lh(), BG_ACTIVE_ROW);
-char num[16];
-std::snprintf(num, sizeof(num), "%4zu", r_idx + 1);
-r.text(mx + 10.0f, ry, num, r_idx == tab.row ? TEXT_MAIN : TEXT_DIM);
-size_t len = nc_get_line(tab.session, r_idx, line_buf, sizeof(line_buf));
-nc_highlight_line(tab.session, r_idx, kind_buf, sizeof(kind_buf));
-float code_x = std::floor(mx + gutter_w + 16.0f);
-for (const auto& m : ws.find_matches) {
-if (m.row == r_idx) r.rect(code_x + (float)m.col * r.cw(), ry, (float)m.len * r.cw(), r.lh(), BG_MATCH);
-}
-if (tab.has_sel && r_idx >= sel_start.first && r_idx <= sel_end.first) {
-size_t c_from = (r_idx == sel_start.first) ? sel_start.second : 0;
-size_t c_to   = (r_idx == sel_end.first) ? sel_end.second : (len + 1);
-if (c_to > c_from) r.rect(code_x + (float)c_from * r.cw(), ry, (float)(c_to - c_from) * r.cw(), r.lh(), BG_SELECTION);
-}
+            size_t r_idx = base_row + i;
+            float ry = std::floor(code_top + 8.0f + (float)i * r.lh() - sub_offset);
+            if (ry < code_top - r.lh() || ry > code_top + code_h) continue;
+            if (r_idx == tab.row) r.rect(mx, ry, code_w, r.lh(), BG_ACTIVE_ROW);
+
+            char num[16];
+            std::snprintf(num, sizeof(num), "%4zu", r_idx + 1);
+            r.text(mx + 10.0f, ry, num, r_idx == tab.row ? TEXT_MAIN : TEXT_DIM);
+
+            size_t len = nc_get_line(tab.session, r_idx, line_buf, sizeof(line_buf));
+            nc_highlight_line(tab.session, r_idx, kind_buf, sizeof(kind_buf));
+            float code_x = std::floor(mx + gutter_w + 16.0f);
+
+            for (const auto& m : ws.find_matches) {
+                if (m.row == r_idx) r.rect(code_x + (float)m.col * r.cw(), ry, (float)m.len * r.cw(), r.lh(), BG_MATCH);
+            }
+            if (tab.has_sel && r_idx >= sel_start.first && r_idx <= sel_end.first) {
+                size_t c_from = (r_idx == sel_start.first) ? sel_start.second : 0;
+                size_t c_to   = (r_idx == sel_end.first) ? sel_end.second : (len + 1);
+                if (c_to > c_from) r.rect(code_x + (float)c_from * r.cw(), ry, (float)(c_to - c_from) * r.cw(), r.lh(), BG_SELECTION);
+            }
 r.code_text(code_x, ry, std::string(line_buf, len), kind_buf, len);
 if (r_idx == tab.row) r.rect(std::floor(code_x + tab.col * r.cw()), ry + 2.0f, 2.0f, r.lh() - 4.0f, BLUE);
 }
@@ -235,16 +241,16 @@ r.text(px + 14.0f, ry, matches[i].full_path, i == ws.palette_idx ? TEXT_MAIN : T
 }
 }
 render_context_menu(r, ws);
-// 4. Unified Slim Zed Status Footer
 float fy = (float)h - foot_h;
 r.rect(0, fy, (float)w, foot_h, BG_SIDEBAR); r.rect(0, fy, (float)w, 1.0f, BORDER);
 if (!ws.tabs.empty()) {
 const auto& tab = ws.current();
 NcPeriodSummary s24 = nc_query_stats(tab.session, 0);
 NcPeriodSummary sall = nc_query_stats(tab.session, 3);
+std::string git_prefix = ws.git.branch.empty() ? "" : ("git: " + ws.git.branch + "  |  ");
 char pos_buf[64];
 std::snprintf(pos_buf, sizeof(pos_buf), "Ln %zu, Col %zu  |  %s", tab.row + 1, tab.col + 1, ws.language_label().c_str());
-std::string left = std::string(pos_buf) + "  |  " +
+std::string left = git_prefix + std::string(pos_buf) + "  |  " +
 fmt_commas(nc_total_lines(tab.session)) + " lines (" + fmt_bytes(nc_total_bytes(tab.session)) + ")";
 std::string right = "24h: " + fmt_commas(s24.lines) + " (" + fmt_bytes(s24.bytes) +
 ")  |  All-Time: " + fmt_commas(sall.lines) + " (" + fmt_bytes(sall.bytes) + ")";
