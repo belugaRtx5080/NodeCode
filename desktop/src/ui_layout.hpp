@@ -19,7 +19,6 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
     const float side_w = ws.show_sidebar ? std::floor(r.cw() * 28.0f) : 0.0f;
     const float body_h = (float)h - tab_h - foot_h;
 
-    // 1. Left Project Explorer
     if (ws.show_sidebar) {
         ws.sidebar_rect = {0, 0, side_w, (float)h - foot_h};
         r.rect(0, 0, side_w, (float)h - foot_h, BG_SIDEBAR);
@@ -48,7 +47,6 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         }
     }
 
-    // 2. Top Tab Strip
     float mx = side_w, mw = (float)w - side_w;
     r.rect(mx, 0, mw, tab_h, BG_SIDEBAR);
     r.rect(mx, tab_h - 1.0f, mw, 1.0f, BORDER);
@@ -91,7 +89,6 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
     r.text(ws.btn_save.x + 14.0f, 6.0f, "Save", AMBER);
     r.text(ws.btn_stats.x + 14.0f, 6.0f, "Stats", ws.show_stats ? VIOLET : TEXT_MAIN);
 
-    // 3. Breadcrumb Sub-bar + Editor / Minimap / Stats Canvas
     ws.editor_rect = {mx, tab_h, mw, body_h};
     if (ws.show_stats && !ws.tabs.empty()) {
         NcSession* sess = ws.current().session;
@@ -122,8 +119,19 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         float runner_h = ws.show_runner ? std::floor((body_h - path_h) * 0.30f) : 0.0f;
         float code_h = body_h - path_h - runner_h;
         size_t vis_rows = (size_t)((code_h - 12.0f) / r.lh());
-        if (tab.row < tab.scroll_y) tab.scroll_y = tab.row;
-        if (vis_rows > 0 && tab.row >= tab.scroll_y + vis_rows) tab.scroll_y = tab.row + 1 - vis_rows;
+
+        if (!ws.dragging_minimap) {
+            if (tab.row < tab.scroll_y) tab.scroll_y = tab.row;
+            if (vis_rows > 0 && tab.row >= tab.scroll_y + vis_rows) tab.scroll_y = tab.row + 1 - vis_rows;
+        }
+
+        // Smooth glide interpolation at 280Hz
+        float diff = (float)tab.scroll_y - tab.smooth_scroll;
+        if (std::fabs(diff) < 0.02f) tab.smooth_scroll = (float)tab.scroll_y;
+        else tab.smooth_scroll += diff * 0.25f;
+
+        size_t base_row = (size_t)std::floor(tab.smooth_scroll);
+        float sub_offset = (tab.smooth_scroll - (float)base_row) * r.lh();
 
         float map_w = ws.show_minimap ? 96.0f : 0.0f;
         float code_w = mw - map_w;
@@ -134,9 +142,10 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         char line_buf[4096]{};
         uint8_t kind_buf[4096]{};
 
-        for (size_t i = 0; i < vis_rows && (tab.scroll_y + i) < total; ++i) {
-            size_t r_idx = tab.scroll_y + i;
-            float ry = std::floor(code_top + 8.0f + i * r.lh());
+        for (size_t i = 0; i <= vis_rows && (base_row + i) < total; ++i) {
+            size_t r_idx = base_row + i;
+            float ry = std::floor(code_top + 8.0f + (float)i * r.lh() - sub_offset);
+            if (ry < code_top - r.lh() || ry > code_top + code_h) continue;
             if (r_idx == tab.row) r.rect(mx, ry, code_w, r.lh(), BG_ACTIVE_ROW);
 
             char num[16];
@@ -174,7 +183,6 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         }
     }
 
-    // 4. Zed Quick-Open File Palette Overlay (Ctrl+P)
     if (ws.show_palette) {
         float pw = std::floor(std::min(680.0f, (float)w * 0.55f));
         float px = std::floor(((float)w - pw) * 0.5f);
@@ -195,17 +203,16 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         }
     }
 
-    // 5. Slim Zed Status Footer
     float fy = (float)h - foot_h;
     r.rect(0, fy, (float)w, foot_h, BG_SIDEBAR);
     r.rect(0, fy, (float)w, 1.0f, BORDER);
 
     if (!ws.tabs.empty()) {
         const auto& tab = ws.current();
-        NcPeriodSummary s24 = nc_query_stats(tab.session, 0);
-        NcPeriodSummary sall = nc_query_stats(tab.session, 3);
-        char pos_buf[64];
-        std::snprintf(pos_buf, sizeof(pos_buf), "Ln %zu, Col %zu  |  %s", tab.row + 1, tab.col + 1, ws.language_label().c_str());
+NcPeriodSummary s24 = nc_query_stats(tab.session, 0);
+NcPeriodSummary sall = nc_query_stats(tab.session, 3);
+char pos_buf[64];
+std::snprintf(pos_buf, sizeof(pos_buf), "Ln %zu, Col %zu  |  %s", tab.row + 1, tab.col + 1, ws.language_label().c_str());
 std::string left = std::string(pos_buf) + "  |  " +
 fmt_commas(nc_total_lines(tab.session)) + " lines (" + fmt_bytes(nc_total_bytes(tab.session)) + ")";
 std::string right = "24h: " + fmt_commas(s24.lines) + " (" + fmt_bytes(s24.bytes) +

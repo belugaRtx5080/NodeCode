@@ -10,7 +10,13 @@
 namespace fs = std::filesystem;
 
 struct FileItem { std::string name, full_path; bool is_dir; int depth; };
-struct TabEntry { std::string title, path; NcSession* session = nullptr; size_t row = 0, col = 0, scroll_y = 0; bool dirty = false; };
+struct TabEntry {
+    std::string title, path;
+    NcSession* session = nullptr;
+    size_t row = 0, col = 0, scroll_y = 0;
+    float smooth_scroll = 0.0f;
+    bool dirty = false;
+};
 struct RectF {
     float x = 0, y = 0, w = 0, h = 0;
     bool contains(float px, float py) const { return w > 0 && h > 0 && px >= x && px <= x + w && py >= y && py <= y + h; }
@@ -23,6 +29,7 @@ public:
     std::vector<TabEntry> tabs;
     size_t active_tab = 0, tree_scroll = 0;
     bool show_sidebar = true, show_minimap = true, show_stats = false, show_runner = false, show_palette = false;
+    bool dragging_minimap = false;
     std::string palette_query;
     size_t palette_idx = 0;
     uint8_t selected_period = 3;
@@ -64,7 +71,7 @@ public:
         for (size_t i = 0; i < tabs.size(); ++i) {
             if (tabs[i].path == path) { active_tab = i; show_stats = false; return; }
         }
-        tabs.push_back({fs::path(path).filename().string(), path, nc_session_new(path.c_str()), 0, 0, 0, false});
+        tabs.push_back({fs::path(path).filename().string(), path, nc_session_new(path.c_str()), 0, 0, 0, 0.0f, false});
         active_tab = tabs.size() - 1;
         show_stats = false;
         status_text = path;
@@ -78,6 +85,19 @@ public:
     }
 
     TabEntry& current() { return tabs[active_tab]; }
+
+    void scrub_minimap(float mouse_y, size_t vis_rows) {
+        if (tabs.empty() || minimap_rect.h <= 12.0f) return;
+        auto& tab = current();
+        uint64_t total = nc_total_lines(tab.session);
+        if (total == 0) return;
+
+        float ratio = std::clamp((mouse_y - minimap_rect.y - 6.0f) / (minimap_rect.h - 12.0f), 0.0f, 1.0f);
+        size_t max_scroll = total > vis_rows ? (size_t)total - vis_rows : 0;
+        tab.scroll_y = (size_t)(ratio * (float)max_scroll);
+        tab.row = std::min<size_t>((size_t)(ratio * (float)(total - 1)), (size_t)total - 1);
+        tab.col = 0;
+    }
 
     std::string breadcrumb() const {
         if (tabs.empty()) return "";
@@ -134,7 +154,7 @@ public:
             while (fgets(buf, sizeof(buf), pipe)) runner_output += buf;
             pclose(pipe);
         }
-        if (runner_output.empty()) runner_output = "(Exited cleanly with 0 output)";
+        if (runner_output.empty()) runner_output = "(Exited with 0 output)";
         show_runner = true;
     }
 };

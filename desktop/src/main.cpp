@@ -44,10 +44,16 @@ int main(int argc, char** argv) {
             renderer.init(pix_w, pix_h, font_px);
         }
 
+        size_t vis_rows = ws.minimap_rect.h > 12.0f ? (size_t)((ws.minimap_rect.h - 12.0f) / renderer.lh()) : 20;
+
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) running = false;
-            else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
+            else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP && ev.button.button == SDL_BUTTON_LEFT) {
+                ws.dragging_minimap = false;
+            } else if (ev.type == SDL_EVENT_MOUSE_MOTION && ws.dragging_minimap) {
+                ws.scrub_minimap(ev.motion.y * sy, vis_rows);
+            } else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
                 float mx, my; SDL_GetMouseState(&mx, &my); mx *= sx; my *= sy;
                 if (ws.show_sidebar && ws.sidebar_rect.contains(mx, my)) {
                     if (ev.wheel.y > 0 && ws.tree_scroll > 0) ws.tree_scroll--;
@@ -85,13 +91,8 @@ int main(int argc, char** argv) {
                         for (uint8_t i = 0; i < 4; ++i)
                             if (ws.period_cards[i].contains(mx, my)) ws.selected_period = i;
                     } else if (ws.show_minimap && ws.minimap_rect.contains(mx, my) && !ws.tabs.empty()) {
-                        auto& tab = ws.current();
-                        uint64_t total = nc_total_lines(tab.session);
-                        if (total > 0) {
-                            float ratio = (my - ws.minimap_rect.y) / ws.minimap_rect.h;
-                            tab.row = std::min<size_t>((size_t)(ratio * (float)total), (size_t)total - 1);
-                            tab.col = 0;
-                        }
+                        ws.dragging_minimap = true;
+                        ws.scrub_minimap(my, vis_rows);
                     } else if (ws.editor_rect.contains(mx, my) && my > tab_h + path_h && !ws.tabs.empty()) {
                         auto& tab = ws.current();
                         size_t r_idx = tab.scroll_y + (size_t)((my - tab_h - path_h - 8.0f) / renderer.lh());

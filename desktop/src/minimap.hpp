@@ -7,11 +7,11 @@
 
 inline Color4 mini_token_color(uint8_t k) {
     switch (k) {
-        case 1: return {0.776f, 0.471f, 0.867f, 0.75f}; // Keyword
-        case 2: return {0.898f, 0.753f, 0.482f, 0.75f}; // Type
-        case 3: return {0.596f, 0.765f, 0.475f, 0.75f}; // String
-        case 6: return {0.380f, 0.686f, 0.937f, 0.75f}; // Function
-        default: return {0.435f, 0.467f, 0.522f, 0.55f};
+        case 1: return {0.776f, 0.471f, 0.867f, 0.80f}; // Keyword
+        case 2: return {0.898f, 0.753f, 0.482f, 0.80f}; // Type
+        case 3: return {0.596f, 0.765f, 0.475f, 0.80f}; // String
+        case 6: return {0.380f, 0.686f, 0.937f, 0.80f}; // Function
+        default: return {0.435f, 0.467f, 0.522f, 0.60f};
     }
 }
 
@@ -27,17 +27,33 @@ inline void render_minimap(GpuRenderer& r, Workspace& ws, float x, float y, floa
     if (total == 0) return;
 
     const float step = 3.0f;
-    size_t max_mini_lines = (size_t)((h - 12.0f) / step);
-    size_t start_line = 0;
-    if (total > max_mini_lines && tab.scroll_y > max_mini_lines / 2) {
-        start_line = std::min<size_t>(tab.scroll_y - max_mini_lines / 2, (size_t)total - max_mini_lines);
+    const float usable_h = h - 12.0f;
+    size_t max_mini_lines = (size_t)(usable_h / step);
+
+    // Smoothly interpolate minimap camera window
+    float target_start = 0.0f;
+    if (total > max_mini_lines) {
+        float max_offset = (float)(total - max_mini_lines);
+        float progress = total > vis_rows ? tab.smooth_scroll / (float)(total - vis_rows) : 0.0f;
+        target_start = std::clamp(progress * max_offset, 0.0f, max_offset);
+    }
+    size_t start_line = (size_t)target_start;
+
+    // Smoothly gliding viewport slider box
+    float vy = y + 6.0f + std::max(0.0f, tab.smooth_scroll - target_start) * step;
+    float vh = std::clamp((float)vis_rows * step, 14.0f, usable_h);
+    if (vy + vh > y + h - 4.0f) vy = y + h - 4.0f - vh;
+
+    Color4 slider_bg = ws.dragging_minimap ? Color4{0.22f, 0.25f, 0.31f, 0.85f} : Color4{0.17f, 0.19f, 0.23f, 0.70f};
+    r.rect(x + 1.0f, vy, w - 1.0f, vh, slider_bg);
+    if (ws.dragging_minimap) {
+        r.rect(x + 1.0f, vy, 2.0f, vh, BLUE);
     }
 
-    // Highlight current visible editor viewport on the minimap
-    if (tab.scroll_y >= start_line && tab.scroll_y < start_line + max_mini_lines) {
-        float vy = y + 6.0f + (float)(tab.scroll_y - start_line) * step;
-        float vh = std::min(h - (vy - y), (float)vis_rows * step);
-        r.rect(x + 1.0f, vy, w - 1.0f, std::max(vh, 8.0f), BG_ACTIVE_ROW);
+    // Active cursor hairline on minimap
+    if (tab.row >= start_line && tab.row < start_line + max_mini_lines) {
+        float cy = y + 6.0f + (float)(tab.row - start_line) * step;
+        r.rect(x + 2.0f, cy, w - 3.0f, 2.0f, Color4{0.38f, 0.69f, 0.94f, 0.45f});
     }
 
     char line_buf[512]{};
@@ -53,7 +69,7 @@ inline void render_minimap(GpuRenderer& r, Workspace& ws, float x, float y, floa
         if (indent >= len) continue;
 
         float bx = x + 8.0f + std::min(28.0f, (float)indent * 1.2f);
-        float bw = std::min(w - (bx - x) - 6.0f, (float)(len - indent) * 1.1f);
+        float bw = std::min(w - (bx - x) - 6.0f, (float)(len - indent) * 1.15f);
         float by = y + 6.0f + (float)i * step;
         r.rect(bx, by, std::max(bw, 3.0f), 2.0f, mini_token_color(kind_buf[indent]));
     }
