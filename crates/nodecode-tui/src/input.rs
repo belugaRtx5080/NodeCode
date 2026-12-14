@@ -1,19 +1,23 @@
 use crate::app::{App, Focus};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use nodecode_core::stats::Period;
 
 /// Returns `true` if the application should exit.
 pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
-    if key.kind != KeyEventKind::Press {
+    if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
         return false;
     }
 
-    // Function key fallbacks (always work even if terminal intercepts Ctrl)
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+
+    // Global function keys (work in any keyboard layout)
     match key.code {
         KeyCode::F(1) => {
             app.show_stats = !app.show_stats;
             return false;
         }
         KeyCode::F(2) => {
+            app.show_stats = false;
             app.focus = if app.focus == Focus::Editor {
                 Focus::Tree
             } else {
@@ -22,6 +26,7 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
             return false;
         }
         KeyCode::F(5) => {
+            app.show_stats = false;
             app.execute_current();
             return false;
         }
@@ -29,19 +34,20 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         _ => {}
     }
 
-    // Ctrl shortcuts (matches both lowercase and uppercase letters)
-    if key.modifiers.contains(KeyModifiers::CONTROL) {
+    // Global Ctrl shortcuts (supports Latin & Russian key positions)
+    if ctrl {
         match key.code {
-            KeyCode::Char('q' | 'Q') => return true,
-            KeyCode::Char('s' | 'S') => {
+            KeyCode::Char('q' | 'Q' | 'й' | 'Й') => return true,
+            KeyCode::Char('s' | 'S' | 'ы' | 'Ы') => {
                 app.save();
                 return false;
             }
-            KeyCode::Char('t' | 'T') => {
+            KeyCode::Char('t' | 'T' | 'е' | 'Е') => {
                 app.show_stats = !app.show_stats;
                 return false;
             }
-            KeyCode::Char('e' | 'E') => {
+            KeyCode::Char('e' | 'E' | 'у' | 'У') => {
+                app.show_stats = false;
                 app.focus = if app.focus == Focus::Editor {
                     Focus::Tree
                 } else {
@@ -49,23 +55,30 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
                 };
                 return false;
             }
+            other => {
+                app.status_msg = format!("Unbound Ctrl+{other:?} (Use Ctrl+T, Ctrl+S, Ctrl+E, Ctrl+Q)");
+                return false;
+            }
+        }
+    }
+
+    // Stats Dashboard controls
+    if app.show_stats {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q' | 't' | 'T') => app.show_stats = false,
+            KeyCode::Char('1') => app.selected_period = Period::Hours24,
+            KeyCode::Char('2') => app.selected_period = Period::Days7,
+            KeyCode::Char('3') => app.selected_period = Period::Days30,
+            KeyCode::Char('4') => app.selected_period = Period::AllTime,
+            KeyCode::Left => app.selected_period = app.selected_period.prev(),
+            KeyCode::Right => app.selected_period = app.selected_period.next(),
             _ => {}
         }
         return false;
     }
 
-    if key.code == KeyCode::Esc {
-        if app.show_stats {
-            app.show_stats = false;
-            return false;
-        }
-        if app.runner_output.is_some() {
-            app.runner_output = None;
-            return false;
-        }
-    }
-
-    if app.show_stats {
+    if key.code == KeyCode::Esc && app.runner_output.is_some() {
+        app.runner_output = None;
         return false;
     }
 

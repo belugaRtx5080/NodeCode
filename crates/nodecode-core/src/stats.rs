@@ -133,3 +133,23 @@ fn now_unix() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
+
+impl Period {
+    pub fn next(self) -> Self {
+        match self {
+            Period::Hours24 => Period::Days7,
+            Period::Days7 => Period::Days30,
+            Period::Days30 => Period::AllTime,
+            Period::AllTime => Period::Hours24,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        match self {
+            Period::Hours24 => Period::AllTime,
+            Period::Days7 => Period::Hours24,
+            Period::Days30 => Period::Days7,
+            Period::AllTime => Period::Days30,
+        }
+    }
+}

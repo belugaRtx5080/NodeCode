@@ -1,7 +1,7 @@
 use nodecode_core::buffer::TextBuffer;
 use nodecode_core::format::{format_bytes, format_commas};
 use nodecode_core::runner::run_file;
-use nodecode_core::stats::StatsStore;
+use nodecode_core::stats::{Period, StatsStore};
 use nodecode_core::tree::{scan_workspace, TreeEntry};
 use std::io;
 use std::path::Path;
@@ -19,6 +19,7 @@ pub struct App {
     pub tree_idx: usize,
     pub focus: Focus,
     pub show_stats: bool,
+    pub selected_period: Period,
     pub ext: String,
     pub row: usize,
     pub col: usize,
@@ -61,6 +62,7 @@ impl App {
             tree_idx: 0,
             focus: Focus::Editor,
             show_stats: false,
+            selected_period: Period::AllTime,
             ext,
             row: 0,
             col: 0,
