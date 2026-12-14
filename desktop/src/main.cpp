@@ -65,6 +65,7 @@ int main(int argc, char** argv) {
 
                 if (ws.btn_tree.contains(mx, my)) ws.show_sidebar = !ws.show_sidebar;
                 else if (ws.btn_palette.contains(mx, my)) { ws.show_palette = !ws.show_palette; ws.palette_query.clear(); ws.palette_idx = 0; }
+                else if (ws.btn_map.contains(mx, my)) ws.show_minimap = !ws.show_minimap;
                 else if (ws.btn_run.contains(mx, my)) ws.run_current();
                 else if (ws.btn_save.contains(mx, my)) ws.save_current();
                 else if (ws.btn_stats.contains(mx, my)) ws.show_stats = !ws.show_stats;
@@ -83,6 +84,14 @@ int main(int argc, char** argv) {
                     if (ws.show_stats) {
                         for (uint8_t i = 0; i < 4; ++i)
                             if (ws.period_cards[i].contains(mx, my)) ws.selected_period = i;
+                    } else if (ws.show_minimap && ws.minimap_rect.contains(mx, my) && !ws.tabs.empty()) {
+                        auto& tab = ws.current();
+                        uint64_t total = nc_total_lines(tab.session);
+                        if (total > 0) {
+                            float ratio = (my - ws.minimap_rect.y) / ws.minimap_rect.h;
+                            tab.row = std::min<size_t>((size_t)(ratio * (float)total), (size_t)total - 1);
+                            tab.col = 0;
+                        }
                     } else if (ws.editor_rect.contains(mx, my) && my > tab_h + path_h && !ws.tabs.empty()) {
                         auto& tab = ws.current();
                         size_t r_idx = tab.scroll_y + (size_t)((my - tab_h - path_h - 8.0f) / renderer.lh());
@@ -125,6 +134,7 @@ int main(int argc, char** argv) {
                 else if (ctrl && k == SDLK_S) ws.save_current();
                 else if (ctrl && k == SDLK_T) ws.show_stats = !ws.show_stats;
                 else if (ctrl && k == SDLK_E) ws.show_sidebar = !ws.show_sidebar;
+                else if (ctrl && k == SDLK_M) ws.show_minimap = !ws.show_minimap;
                 else if (k == SDLK_F5) ws.run_current();
                 else if (k == SDLK_ESCAPE) { ws.show_runner = false; ws.show_stats = false; }
                 else if (!ws.show_stats && !ws.tabs.empty()) {

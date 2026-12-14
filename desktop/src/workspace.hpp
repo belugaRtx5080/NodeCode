@@ -22,14 +22,14 @@ public:
     std::set<std::string> collapsed_dirs;
     std::vector<TabEntry> tabs;
     size_t active_tab = 0, tree_scroll = 0;
-    bool show_sidebar = true, show_stats = false, show_runner = false, show_palette = false;
+    bool show_sidebar = true, show_minimap = true, show_stats = false, show_runner = false, show_palette = false;
     std::string palette_query;
     size_t palette_idx = 0;
     uint8_t selected_period = 3;
     std::string runner_output, status_text = "Ready";
 
-    RectF btn_tree{}, btn_run{}, btn_save{}, btn_stats{}, btn_palette{};
-    RectF sidebar_rect{}, editor_rect{}, tab_rects[8]{}, tab_close_rects[8]{}, period_cards[4]{};
+    RectF btn_tree{}, btn_map{}, btn_run{}, btn_save{}, btn_stats{}, btn_palette{};
+    RectF sidebar_rect{}, editor_rect{}, minimap_rect{}, tab_rects[8]{}, tab_close_rects[8]{}, period_cards[4]{};
 
     void scan_files(const fs::path& dir = ".", int depth = 0) {
         if (depth == 0) tree.clear();
