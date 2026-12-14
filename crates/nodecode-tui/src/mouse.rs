@@ -35,6 +35,10 @@ pub fn handle_mouse(app: &mut App, mouse: MouseEvent) -> bool {
                 app.execute_current();
                 return false;
             }
+            if contains(app.hitboxes.btn_undo, x, y) {
+                app.undo();
+                return false;
+            }
             if contains(app.hitboxes.btn_save, x, y) {
                 app.save();
                 return false;

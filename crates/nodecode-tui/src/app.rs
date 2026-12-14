@@ -18,6 +18,7 @@ pub struct Hitboxes {
     pub btn_files: Rect,
     pub btn_stats: Rect,
     pub btn_run: Rect,
+    pub btn_undo: Rect,
     pub btn_save: Rect,
     pub btn_quit: Rect,
     pub tree_area: Rect,
@@ -139,5 +140,23 @@ impl App {
             format_commas(res.duration_ms as u64)
         );
         self.runner_output = Some((title, res.output));
+    }
+}
+
+impl App {
+    pub fn undo(&mut self) {
+        if let Some((r, c)) = self.buffer.undo(self.row, self.col) {
+            self.row = r;
+            self.col = c;
+            self.status_msg = "Undo applied".into();
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some((r, c)) = self.buffer.redo(self.row, self.col) {
+            self.row = r;
+            self.col = c;
+            self.status_msg = "Redo applied".into();
+        }
     }
 }
