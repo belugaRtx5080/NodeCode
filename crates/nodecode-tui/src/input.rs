@@ -7,26 +7,53 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         return false;
     }
 
+    // Function key fallbacks (always work even if terminal intercepts Ctrl)
+    match key.code {
+        KeyCode::F(1) => {
+            app.show_stats = !app.show_stats;
+            return false;
+        }
+        KeyCode::F(2) => {
+            app.focus = if app.focus == Focus::Editor {
+                Focus::Tree
+            } else {
+                Focus::Editor
+            };
+            return false;
+        }
+        KeyCode::F(5) => {
+            app.execute_current();
+            return false;
+        }
+        KeyCode::F(10) => return true,
+        _ => {}
+    }
+
+    // Ctrl shortcuts (matches both lowercase and uppercase letters)
     if key.modifiers.contains(KeyModifiers::CONTROL) {
         match key.code {
-            KeyCode::Char('q') => return true,
-            KeyCode::Char('s') => app.save(),
-            KeyCode::Char('e') => {
+            KeyCode::Char('q' | 'Q') => return true,
+            KeyCode::Char('s' | 'S') => {
+                app.save();
+                return false;
+            }
+            KeyCode::Char('t' | 'T') => {
+                app.show_stats = !app.show_stats;
+                return false;
+            }
+            KeyCode::Char('e' | 'E') => {
                 app.focus = if app.focus == Focus::Editor {
                     Focus::Tree
                 } else {
                     Focus::Editor
                 };
+                return false;
             }
             _ => {}
         }
         return false;
     }
 
-    if key.code == KeyCode::F(5) {
-        app.execute_current();
-        return false;
-    }
     if key.code == KeyCode::Esc {
         if app.show_stats {
             app.show_stats = false;
@@ -37,11 +64,8 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
             return false;
         }
     }
+
     if app.show_stats {
-        return false;
-    }
-    if false {
-        app.runner_output = None;
         return false;
     }
 
