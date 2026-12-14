@@ -16,25 +16,38 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
     const float tab_h  = std::floor(r.lh() + 12.0f);
     const float path_h = std::floor(r.lh() + 6.0f);
     const float foot_h = std::floor(r.lh() + 8.0f);
-    const float side_w = ws.show_sidebar ? std::floor(r.cw() * 28.0f) : 0.0f;
+    const float side_w = ws.show_sidebar ? std::floor(r.cw() * 29.0f) : 0.0f;
     const float body_h = (float)h - tab_h - foot_h;
 
     if (ws.show_sidebar) {
         ws.sidebar_rect = {0, 0, side_w, (float)h - foot_h};
         r.rect(0, 0, side_w, (float)h - foot_h, BG_SIDEBAR);
         r.rect(side_w - 1.0f, 0, 1.0f, (float)h - foot_h, BORDER);
-        r.text(14.0f, 6.0f, "PROJECT", TEXT_DIM);
+        r.text(12.0f, 6.0f, "PROJECT", TEXT_DIM);
         r.rect(0, tab_h - 1.0f, side_w, 1.0f, BORDER);
+
+        // Sidebar File Action Triggers (+F, +D, Ren, Del)
+        float bw = std::floor(r.cw() * 3.8f);
+        ws.btn_delete   = {side_w - bw - 4.0f, 0, bw, tab_h};
+        ws.btn_rename   = {ws.btn_delete.x - bw, 0, bw, tab_h};
+        ws.btn_new_dir  = {ws.btn_rename.x - bw, 0, bw, tab_h};
+        ws.btn_new_file = {ws.btn_new_dir.x - bw, 0, bw, tab_h};
+        r.text(ws.btn_new_file.x + 4.0f, 6.0f, "+F", BLUE);
+        r.text(ws.btn_new_dir.x + 4.0f, 6.0f, "+D", CYAN);
+        r.text(ws.btn_rename.x + 2.0f, 6.0f, "Ren", AMBER);
+        r.text(ws.btn_delete.x + 2.0f, 6.0f, "Del", RED);
 
         float row_h = r.lh() + 4.0f;
         size_t max_rows = (size_t)((body_h - 10.0f) / row_h);
         for (size_t i = 0; i < max_rows && (ws.tree_scroll + i) < ws.tree.size(); ++i) {
-            const auto& item = ws.tree[ws.tree_scroll + i];
+            size_t idx = ws.tree_scroll + i;
+            const auto& item = ws.tree[idx];
             float iy = tab_h + 6.0f + i * row_h;
             bool open = !ws.tabs.empty() && ws.current().path == item.full_path;
-            if (open) {
-                r.rect(0, iy - 1.0f, side_w - 1.0f, row_h, BG_ACTIVE_ROW);
-                r.rect(0, iy - 1.0f, 2.0f, row_h, BLUE);
+            bool sel = (idx == ws.selected_tree_idx);
+            if (open || sel) {
+                r.rect(0, iy - 1.0f, side_w - 1.0f, row_h, open ? BG_ACTIVE_ROW : BG_PANEL);
+                if (open) r.rect(0, iy - 1.0f, 2.0f, row_h, BLUE);
             }
             for (int d = 1; d <= item.depth; ++d) {
                 float gx = 12.0f + (float)(d * 2 - 1) * r.cw();
@@ -157,51 +170,36 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
             float code_x = std::floor(mx + gutter_w + 16.0f);
 
             for (const auto& m : ws.find_matches) {
-                if (m.row == r_idx) {
-                    r.rect(code_x + (float)m.col * r.cw(), ry, (float)m.len * r.cw(), r.lh(), BG_MATCH);
-                }
+                if (m.row == r_idx) r.rect(code_x + (float)m.col * r.cw(), ry, (float)m.len * r.cw(), r.lh(), BG_MATCH);
             }
-
             if (tab.has_sel && r_idx >= sel_start.first && r_idx <= sel_end.first) {
                 size_t c_from = (r_idx == sel_start.first) ? sel_start.second : 0;
                 size_t c_to   = (r_idx == sel_end.first) ? sel_end.second : (len + 1);
-                if (c_to > c_from) {
-                    r.rect(code_x + (float)c_from * r.cw(), ry, (float)(c_to - c_from) * r.cw(), r.lh(), BG_SELECTION);
-                }
+                if (c_to > c_from) r.rect(code_x + (float)c_from * r.cw(), ry, (float)(c_to - c_from) * r.cw(), r.lh(), BG_SELECTION);
             }
 
             r.code_text(code_x, ry, std::string(line_buf, len), kind_buf, len);
-
-            if (r_idx == tab.row) {
-                float cur_x = std::floor(code_x + tab.col * r.cw());
-                r.rect(cur_x, ry + 2.0f, 2.0f, r.lh() - 4.0f, BLUE);
-            }
+            if (r_idx == tab.row) r.rect(std::floor(code_x + tab.col * r.cw()), ry + 2.0f, 2.0f, r.lh() - 4.0f, BLUE);
         }
 
         if (ws.show_minimap) render_minimap(r, ws, mx + code_w, code_top, map_w, code_h, vis_rows);
 
         if (ws.show_find) {
-            float fw = std::floor(r.cw() * 38.0f);
-            float fh = std::floor(r.lh() + 14.0f);
-            float fx = mx + code_w - fw - 14.0f;
-            float fy = code_top + 10.0f;
-            r.rect(fx, fy, fw, fh, BG_SIDEBAR);
-            r.border(fx, fy, fw, fh, 1.0f, AMBER);
+            float fw = std::floor(r.cw() * 38.0f), fh = std::floor(r.lh() + 14.0f);
+            float fx = mx + code_w - fw - 14.0f, fy = code_top + 10.0f;
+            r.rect(fx, fy, fw, fh, BG_SIDEBAR); r.border(fx, fy, fw, fh, 1.0f, AMBER);
             char count_buf[32];
-            std::snprintf(count_buf, sizeof(count_buf), "%zu/%zu",
-                          ws.find_matches.empty() ? 0 : ws.find_idx + 1, ws.find_matches.size());
-            r.text(fx + 10.0f, fy + 6.0f, "Find: " + ws.find_query + "_", TEXT_MAIN);
-            r.text(fx + fw - (float)std::strlen(count_buf) * r.cw() - 10.0f, fy + 6.0f, count_buf, AMBER);
-        }
-
-        if (ws.show_runner) {
-            float ry = code_top + code_h;
-            r.rect(mx, ry, mw, runner_h, BG_SIDEBAR);
-            r.rect(mx, ry, mw, 1.0f, BORDER);
-            r.text(mx + 14.0f, ry + 6.0f, "OUTPUT (Esc to close)", GREEN);
-            size_t pos = 0, ln = 0;
-            while (pos < ws.runner_output.size() && ln < 6) {
-                size_t nl = ws.runner_output.find('\n', pos);
+std::snprintf(count_buf, sizeof(count_buf), "%zu/%zu", ws.find_matches.empty() ? 0 : ws.find_idx + 1, ws.find_matches.size());
+r.text(fx + 10.0f, fy + 6.0f, "Find: " + ws.find_query + "_", TEXT_MAIN);
+r.text(fx + fw - (float)std::strlen(count_buf) * r.cw() - 10.0f, fy + 6.0f, count_buf, AMBER);
+}
+if (ws.show_runner) {
+float ry = code_top + code_h;
+r.rect(mx, ry, mw, runner_h, BG_SIDEBAR); r.rect(mx, ry, mw, 1.0f, BORDER);
+r.text(mx + 14.0f, ry + 6.0f, "OUTPUT (Esc to close)", GREEN);
+size_t pos = 0, ln = 0;
+while (pos < ws.runner_output.size() && ln < 6) {
+size_t nl = ws.runner_output.find('\n', pos);
 std::string sub = ws.runner_output.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
 r.text(mx + 14.0f, ry + 10.0f + (ln + 1) * r.lh(), sub, TEXT_MAIN);
 if (nl == std::string::npos) break;
@@ -209,16 +207,22 @@ pos = nl + 1; ln++;
 }
 }
 }
-if (ws.show_palette) {
+if (ws.show_palette || ws.file_modal != FileModal::None) {
 float pw = std::floor(std::min(680.0f, (float)w * 0.55f));
-float px = std::floor(((float)w - pw) * 0.5f);
-float py = tab_h + 16.0f;
+float px = std::floor(((float)w - pw) * 0.5f), py = tab_h + 16.0f;
+if (ws.file_modal != FileModal::None) {
+float ph = std::floor(r.lh() * 2.6f);
+const char* lbl = ws.file_modal == FileModal::NewFile ? "NEW FILE PATH:" :
+(ws.file_modal == FileModal::NewDir ? "NEW FOLDER PATH:" : "RENAME TO:");
+r.rect(px, py, pw, ph, BG_SIDEBAR); r.border(px, py, pw, ph, 1.0f, BLUE);
+r.text(px + 14.0f, py + 6.0f, lbl, BLUE);
+r.text(px + 14.0f, py + r.lh() + 10.0f, "> " + ws.modal_input + "", TEXT_MAIN);
+} else {
 auto matches = ws.filtered_files();
 size_t show_n = std::min<size_t>(8, matches.size());
 float ph = std::floor((show_n + 2) * (r.lh() + 6.0f));
-r.rect(px, py, pw, ph, BG_SIDEBAR);
-r.border(px, py, pw, ph, 1.0f, BLUE);
-r.text(px + 14.0f, py + 8.0f, "> " + ws.palette_query + "_", TEXT_MAIN);
+r.rect(px, py, pw, ph, BG_SIDEBAR); r.border(px, py, pw, ph, 1.0f, BLUE);
+r.text(px + 14.0f, py + 8.0f, "> " + ws.palette_query + "", TEXT_MAIN);
 r.rect(px, py + r.lh() + 12.0f, pw, 1.0f, BORDER);
 for (size_t i = 0; i < show_n; ++i) {
 float ry = py + r.lh() + 18.0f + i * (r.lh() + 4.0f);
@@ -226,9 +230,9 @@ if (i == ws.palette_idx) r.rect(px + 1.0f, ry - 2.0f, pw - 2.0f, r.lh() + 4.0f, 
 r.text(px + 14.0f, ry, matches[i].full_path, i == ws.palette_idx ? BLUE : TEXT_DIM);
 }
 }
+}
 float fy = (float)h - foot_h;
-r.rect(0, fy, (float)w, foot_h, BG_SIDEBAR);
-r.rect(0, fy, (float)w, 1.0f, BORDER);
+r.rect(0, fy, (float)w, foot_h, BG_SIDEBAR); r.rect(0, fy, (float)w, 1.0f, BORDER);
 if (!ws.tabs.empty()) {
 const auto& tab = ws.current();
 NcPeriodSummary s24 = nc_query_stats(tab.session, 0);

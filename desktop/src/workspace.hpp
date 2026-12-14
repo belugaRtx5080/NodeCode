@@ -3,12 +3,15 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
+
+enum class FileModal { None, NewFile, NewDir, Rename };
 
 struct FileItem { std::string name, full_path; bool is_dir; int depth; };
 struct TabEntry {
@@ -38,17 +41,19 @@ public:
     std::vector<FileItem> tree;
     std::set<std::string> collapsed_dirs;
     std::vector<TabEntry> tabs;
-    size_t active_tab = 0, tree_scroll = 0;
+    size_t active_tab = 0, tree_scroll = 0, selected_tree_idx = 0;
     bool show_sidebar = true, show_minimap = true, show_stats = false, show_runner = false;
     bool show_palette = false, show_find = false;
+    FileModal file_modal = FileModal::None;
+    std::string modal_input, palette_query, find_query;
     bool dragging_minimap = false, dragging_editor = false;
-    std::string palette_query, find_query;
     size_t palette_idx = 0, find_idx = 0;
     std::vector<NcSearchMatch> find_matches;
     uint8_t selected_period = 3;
     std::string runner_output, status_text = "Ready";
 
     RectF btn_tree{}, btn_map{}, btn_run{}, btn_save{}, btn_stats{}, btn_palette{};
+    RectF btn_new_file{}, btn_new_dir{}, btn_rename{}, btn_delete{};
     RectF sidebar_rect{}, editor_rect{}, minimap_rect{}, tab_rects[8]{}, tab_close_rects[8]{}, period_cards[4]{};
 
     void scan_files(const fs::path& dir = ".", int depth = 0) {
@@ -72,12 +77,67 @@ public:
             tree.push_back({n, clean, is_dir, depth});
             if (is_dir && !collapsed_dirs.contains(clean)) scan_files(e.path(), depth + 1);
         }
+        if (selected_tree_idx >= tree.size() && !tree.empty()) selected_tree_idx = tree.size() - 1;
     }
 
     void toggle_dir(const std::string& path) {
         if (collapsed_dirs.contains(path)) collapsed_dirs.erase(path);
         else collapsed_dirs.insert(path);
         scan_files(".");
+    }
+
+    void start_modal(FileModal mode) {
+        file_modal = mode;
+        modal_input.clear();
+        if (mode == FileModal::Rename && selected_tree_idx < tree.size()) {
+            modal_input = tree[selected_tree_idx].full_path;
+        }
+    }
+
+    void submit_file_modal() {
+        FileModal mode = file_modal;
+        file_modal = FileModal::None;
+        if (modal_input.empty()) return;
+        std::error_code ec;
+
+        if (mode == FileModal::NewFile) {
+            fs::path p(modal_input);
+            if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
+            if (!fs::exists(p)) { std::ofstream ofs(p); }
+            scan_files(".");
+            open_file(p.lexically_normal().string());
+            status_text = "Created " + modal_input;
+        } else if (mode == FileModal::NewDir) {
+            fs::create_directories(modal_input, ec);
+            scan_files(".");
+            status_text = "Created folder " + modal_input;
+        } else if (mode == FileModal::Rename && selected_tree_idx < tree.size()) {
+            std::string old_p = tree[selected_tree_idx].full_path;
+            fs::rename(old_p, modal_input, ec);
+            if (!ec) {
+                for (auto& t : tabs) {
+                    if (t.path == old_p) {
+                        t.path = fs::path(modal_input).lexically_normal().string();
+                        t.title = fs::path(modal_input).filename().string();
+                    }
+                }
+                scan_files(".");
+                status_text = "Renamed to " + modal_input;
+            }
+        }
+    }
+
+    void delete_selected_item() {
+        if (selected_tree_idx >= tree.size()) return;
+        std::string target = tree[selected_tree_idx].full_path;
+        std::error_code ec;
+        if (fs::remove_all(target, ec) > 0) {
+            for (size_t i = 0; i < tabs.size(); ++i) {
+                if (tabs[i].path == target) { close_tab(i); break; }
+            }
+            scan_files(".");
+            status_text = "Deleted " + target;
+        }
     }
 
     void open_file(const std::string& path) {
@@ -187,10 +247,10 @@ public:
         runner_output.clear();
         if (FILE* pipe = popen(cmd.c_str(), "r")) {
             char buf[256];
-            while (fgets(buf, sizeof(buf), pipe)) runner_output += buf;
-            pclose(pipe);
-        }
-        if (runner_output.empty()) runner_output = "(Exited with 0 output)";
-        show_runner = true;
-    }
+while (fgets(buf, sizeof(buf), pipe)) runner_output += buf;
+pclose(pipe);
+}
+if (runner_output.empty()) runner_output = "(Exited with 0 output)";
+show_runner = true;
+}
 };
