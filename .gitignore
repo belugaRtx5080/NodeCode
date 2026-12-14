@@ -19,3 +19,6 @@ test.*
 .zed/
 .vscode/
 .DS_Store
+
+# C++ Desktop Build
+/desktop/build/
