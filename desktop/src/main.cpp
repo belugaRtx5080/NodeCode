@@ -9,18 +9,18 @@ int main(int argc, char** argv) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 
-    SDL_Window* win = SDL_CreateWindow("NodeCode v0.1.0 [GPU Native]", 1280, 800,
+    SDL_Window* win = SDL_CreateWindow("NodeCode v0.1.1", 1360, 840,
                                        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     if (!win) return 1;
     SDL_GLContext gl = SDL_GL_CreateContext(win);
-    SDL_GL_SetSwapInterval(1); // VSync (280 Hz on your monitor)
+    SDL_GL_SetSwapInterval(1);
 
     GpuRenderer renderer;
-    if (!renderer.init(1280, 800, 18)) return 1;
+    if (!renderer.init(1360, 840, 17)) return 1;
 
-    DesktopState st;
-    if (argc > 1) st.file_path = argv[1];
-    st.session = nc_session_new(st.file_path.c_str());
+    Workspace ws;
+    ws.scan_files(".");
+    ws.open_file(argc > 1 ? argv[1] : "crates/nodecode-core/src/format.rs");
     SDL_StartTextInput(win);
 
     bool running = true;
@@ -28,68 +28,92 @@ int main(int argc, char** argv) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) running = false;
-            else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) {
+            else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
+                float mx, my;
+                SDL_GetMouseState(&mx, &my);
+                if (ws.show_sidebar && ws.sidebar_rect.contains(mx, my)) {
+                    if (ev.wheel.y > 0 && ws.tree_scroll > 0) ws.tree_scroll--;
+                    else if (ev.wheel.y < 0 && ws.tree_scroll + 1 < ws.tree.size()) ws.tree_scroll++;
+                } else if (!ws.tabs.empty()) {
+                    auto& tab = ws.current();
+                    uint64_t max_r = nc_total_lines(tab.session);
+                    if (ev.wheel.y > 0) tab.row = tab.row > 3 ? tab.row - 3 : 0;
+                    else if (ev.wheel.y < 0 && max_r > 0) tab.row = std::min<size_t>(tab.row + 3, max_r - 1);
+                }
+            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) {
                 float mx = ev.button.x, my = ev.button.y;
-                if (st.btn_quit.contains(mx, my)) running = false;
-                else if (st.btn_stats.contains(mx, my)) st.show_stats = !st.show_stats;
-                else if (st.btn_save.contains(mx, my)) {
-                    nc_save(st.session);
-                    st.status = "Saved & logged stats to disk!";
-                } else if (st.show_stats) {
-                    for (uint8_t i = 0; i < 4; ++i)
-                        if (st.period_cards[i].contains(mx, my)) st.selected_period = i;
-                } else if (st.editor_rect.contains(mx, my)) {
-                    size_t clicked_r = st.scroll_y + (size_t)((my - st.editor_rect.y - 8.0f) / renderer.line_height());
-                    uint64_t max_r = nc_total_lines(st.session);
-                    if (clicked_r < max_r) {
-                        st.row = clicked_r;
-                        float code_x = st.editor_rect.x + 10.0f + 7.0f * renderer.cell_width();
-                        char buf[4096]{};
-                        size_t len = nc_get_line(st.session, st.row, buf, sizeof(buf));
-                        size_t c = mx > code_x ? (size_t)((mx - code_x) / renderer.cell_width()) : 0;
-                        st.col = c < len ? c : len;
+                if (ws.btn_toggle_tree.contains(mx, my)) ws.show_sidebar = !ws.show_sidebar;
+                else if (ws.btn_run.contains(mx, my)) ws.run_current();
+                else if (ws.btn_save.contains(mx, my)) ws.save_current();
+                else if (ws.btn_stats.contains(mx, my)) ws.show_stats = !ws.show_stats;
+                else if (ws.show_sidebar && ws.sidebar_rect.contains(mx, my) && my > 34.0f) {
+                    size_t idx = ws.tree_scroll + (size_t)((my - 40.0f) / renderer.line_height());
+                    if (idx < ws.tree.size() && !ws.tree[idx].is_dir) ws.open_file(ws.tree[idx].full_path);
+                } else {
+                    for (size_t i = 0; i < ws.tabs.size() && i < 8; ++i) {
+                        if (ws.tab_rects[i].contains(mx, my)) {
+                            ws.active_tab = i;
+                            ws.show_stats = false;
+                        }
+                    }
+                    if (!ws.show_stats && ws.editor_rect.contains(mx, my) && !ws.tabs.empty()) {
+                        auto& tab = ws.current();
+                        size_t r_idx = tab.scroll_y + (size_t)((my - 40.0f) / renderer.line_height());
+                        if (r_idx < nc_total_lines(tab.session)) {
+                            tab.row = r_idx;
+                            float code_x = ws.editor_rect.x + 12.0f + 6.0f * renderer.cell_width();
+                            char buf[4096]{};
+                            size_t len = nc_get_line(tab.session, tab.row, buf, sizeof(buf));
+                            size_t c = mx > code_x ? (size_t)((mx - code_x) / renderer.cell_width()) : 0;
+                            tab.col = std::min(c, len);
+                        }
                     }
                 }
-            } else if (ev.type == SDL_EVENT_TEXT_INPUT && !st.show_stats) {
+            } else if (ev.type == SDL_EVENT_TEXT_INPUT && !ws.show_stats && !ws.tabs.empty()) {
+                auto& tab = ws.current();
                 for (unsigned char ch : std::string(ev.text.text)) {
                     if (ch >= 32 && ch < 127)
-                        st.col = nc_insert_char(st.session, st.row, st.col, (uint32_t)ch);
+                        tab.col = nc_insert_char(tab.session, tab.row, tab.col, (uint32_t)ch);
                 }
-            } else if (ev.type == SDL_EVENT_KEY_DOWN) {
+            } else if (ev.type == SDL_EVENT_KEY_DOWN && !ws.tabs.empty()) {
                 SDL_Keycode k = ev.key.key;
                 bool ctrl = (ev.key.mod & SDL_KMOD_CTRL) != 0;
+                auto& tab = ws.current();
                 if (ctrl && k == SDLK_Q) running = false;
-                else if (ctrl && k == SDLK_S) {
-                    nc_save(st.session);
-                    st.status = "Saved & logged stats to disk!";
-                } else if (ctrl && k == SDLK_T) st.show_stats = !st.show_stats;
-                else if (!st.show_stats) {
+                else if (ctrl && k == SDLK_S) ws.save_current();
+                else if (ctrl && k == SDLK_T) ws.show_stats = !ws.show_stats;
+                else if (ctrl && k == SDLK_E) ws.show_sidebar = !ws.show_sidebar;
+                else if (k == SDLK_F5) ws.run_current();
+                else if (k == SDLK_ESCAPE) { ws.show_runner = false; ws.show_stats = false; }
+                else if (!ws.show_stats) {
                     char buf[4096]{};
-                    size_t cur_len = nc_get_line(st.session, st.row, buf, sizeof(buf));
-                    if (k == SDLK_RETURN) nc_insert_newline(st.session, st.row, st.col, &st.row, &st.col);
-                    else if (k == SDLK_BACKSPACE) nc_backspace(st.session, st.row, st.col, &st.row, &st.col);
-                    else if (k == SDLK_UP && st.row > 0) {
-                        st.row--;
-                        size_t l = nc_get_line(st.session, st.row, buf, sizeof(buf));
-                        if (st.col > l) st.col = l;
-                    } else if (k == SDLK_DOWN && st.row + 1 < nc_total_lines(st.session)) {
-                        st.row++;
-size_t l = nc_get_line(st.session, st.row, buf, sizeof(buf));
-if (st.col > l) st.col = l;
-} else if (k == SDLK_LEFT && st.col > 0) st.col--;
-else if (k == SDLK_RIGHT && st.col < cur_len) st.col++;
-}
-}
-}
-int w = 1280, h = 800;
-SDL_GetWindowSizeInPixels(win, &w, &h);
-render_desktop(renderer, st, w, h);
-SDL_GL_SwapWindow(win);
-}
-nc_session_free(st.session);
-renderer.shutdown();
-SDL_GL_DestroyContext(gl);
-SDL_DestroyWindow(win);
-SDL_Quit();
-return 0;
+                    size_t cur_len = nc_get_line(tab.session, tab.row, buf, sizeof(buf));
+                    if (k == SDLK_RETURN) nc_insert_newline(tab.session, tab.row, tab.col, &tab.row, &tab.col);
+                    else if (k == SDLK_BACKSPACE) nc_backspace(tab.session, tab.row, tab.col, &tab.row, &tab.col);
+                    else if (k == SDLK_TAB) {
+                        for (int i = 0; i < 4; ++i) tab.col = nc_insert_char(tab.session, tab.row, tab.col, ' ');
+                    } else if (k == SDLK_UP && tab.row > 0) {
+                        tab.row--;
+                        tab.col = std::min(tab.col, nc_get_line(tab.session, tab.row, buf, sizeof(buf)));
+                    } else if (k == SDLK_DOWN && tab.row + 1 < nc_total_lines(tab.session)) {
+                        tab.row++;
+                        tab.col = std::min(tab.col, nc_get_line(tab.session, tab.row, buf, sizeof(buf)));
+                    } else if (k == SDLK_LEFT && tab.col > 0) tab.col--;
+                    else if (k == SDLK_RIGHT && tab.col < cur_len) tab.col++;
+                }
+            }
+        }
+
+        int w = 1360, h = 840;
+        SDL_GetWindowSizeInPixels(win, &w, &h);
+        render_zed_ui(renderer, ws, w, h);
+        SDL_GL_SwapWindow(win);
+    }
+
+    for (auto& t : ws.tabs) nc_session_free(t.session);
+    renderer.shutdown();
+    SDL_GL_DestroyContext(gl);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+    return 0;
 }
