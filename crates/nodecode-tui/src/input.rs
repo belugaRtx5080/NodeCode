@@ -27,7 +27,20 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> bool {
         app.execute_current();
         return false;
     }
-    if key.code == KeyCode::Esc && app.runner_output.is_some() {
+    if key.code == KeyCode::Esc {
+        if app.show_stats {
+            app.show_stats = false;
+            return false;
+        }
+        if app.runner_output.is_some() {
+            app.runner_output = None;
+            return false;
+        }
+    }
+    if app.show_stats {
+        return false;
+    }
+    if false {
         app.runner_output = None;
         return false;
     }

@@ -35,6 +35,7 @@ impl Period {
 pub struct PeriodSummary {
     pub lines: u64,
     pub bytes: u64,
+    pub saves: u64,
 }
 
 pub struct StatsStore {
@@ -82,9 +83,47 @@ impl StatsStore {
             {
                 summary.lines = summary.lines.saturating_add(l);
                 summary.bytes = summary.bytes.saturating_add(b);
+                summary.saves = summary.saves.saturating_add(1);
             }
         }
         Ok(summary)
+    }
+
+    /// Returns line counts for the last `days` 24-hour buckets (oldest -> newest).
+    pub fn recent_days(&self, days: usize) -> Vec<(String, u64)> {
+        let mut buckets = vec![0u64; days];
+        if self.log_path.exists()
+            && let Ok(file) = fs::File::open(&self.log_path)
+        {
+            let now = now_unix();
+            for line in BufReader::new(file).lines().map_while(Result::ok) {
+                let mut parts = line.split_whitespace();
+                let (Some(ts), Some(l)) = (parts.next(), parts.next()) else {
+                    continue;
+                };
+                if let (Ok(ts), Ok(l)) = (ts.parse::<u64>(), l.parse::<u64>()) {
+                    let age_days = (now.saturating_sub(ts) / 86_400) as usize;
+                    if age_days < days {
+                        let idx = days - 1 - age_days;
+                        buckets[idx] = buckets[idx].saturating_add(l);
+                    }
+                }
+            }
+        }
+
+        buckets
+            .into_iter()
+            .enumerate()
+            .map(|(i, count)| {
+                let offset = days - 1 - i;
+                let label = if offset == 0 {
+                    "Today".to_string()
+                } else {
+                    format!("-{}d", offset)
+                };
+                (label, count)
+            })
+            .collect()
     }
 }
 

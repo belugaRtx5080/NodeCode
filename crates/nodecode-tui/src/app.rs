@@ -18,6 +18,7 @@ pub struct App {
     pub entries: Vec<TreeEntry>,
     pub tree_idx: usize,
     pub focus: Focus,
+    pub show_stats: bool,
     pub ext: String,
     pub row: usize,
     pub col: usize,
@@ -30,7 +31,7 @@ impl App {
     pub fn new(path: Option<String>) -> io::Result<Self> {
         let store = StatsStore::default_store()?;
         let entries = scan_workspace(".", 3);
-        let hint = "Ctrl+E: Files | F5: Run | Ctrl+S: Save | Ctrl+Q: Quit".to_string();
+        let hint = "Ctrl+E: Files | Ctrl+T: Stats | F5: Run | Ctrl+S: Save | Ctrl+Q: Quit".to_string();
 
         let (buffer, ext) = match path {
             Some(p) => {
@@ -59,6 +60,7 @@ impl App {
             entries,
             tree_idx: 0,
             focus: Focus::Editor,
+            show_stats: false,
             ext,
             row: 0,
             col: 0,

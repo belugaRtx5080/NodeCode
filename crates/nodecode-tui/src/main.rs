@@ -1,5 +1,6 @@
 mod app;
 mod input;
+mod stats_ui;
 mod ui;
 
 use app::App;
@@ -34,7 +35,13 @@ fn run_loop(
     app: &mut App,
 ) -> io::Result<()> {
     loop {
-        terminal.draw(|f| ui::draw(f, app))?;
+        terminal.draw(|f| {
+            if app.show_stats {
+                stats_ui::draw_stats_screen(f, app);
+            } else {
+                ui::draw(f, app);
+            }
+        })?;
         if let Event::Key(key) = event::read()?
             && input::handle_key(app, key)
         {
