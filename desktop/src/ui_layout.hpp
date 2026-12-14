@@ -167,7 +167,7 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         NcSession* sess = ws.current().session;
         NcPeriodSummary s24 = nc_query_stats(sess, 0);
         NcPeriodSummary sall = nc_query_stats(sess, 3);
-        std::string left = "NodeCode v0.1.2  |  " + ws.status_text +
+        std::string left = "NodeCode v0.1.3  |  " + ws.status_text +
             "  |  " + fmt_commas(nc_total_lines(sess)) + " lines (" + fmt_bytes(nc_total_bytes(sess)) + ")";
         std::string right = "24h: " + fmt_commas(s24.lines) + " (" + fmt_bytes(s24.bytes) +
             ")  |  All-Time: " + fmt_commas(sall.lines) + " (" + fmt_bytes(sall.bytes) + ")";
