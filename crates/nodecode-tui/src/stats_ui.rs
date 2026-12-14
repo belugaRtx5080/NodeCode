@@ -1,4 +1,5 @@
 use crate::app::App;
+use crate::ui::render_top_bar;
 use nodecode_core::format::{format_bytes, format_commas};
 use nodecode_core::stats::Period;
 use ratatui::{
@@ -9,38 +10,26 @@ use ratatui::{
     Frame,
 };
 
-pub fn draw_stats_screen(f: &mut Frame, app: &App) {
+pub fn draw_stats_screen(f: &mut Frame, app: &mut App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(3),
-            Constraint::Length(9),
-            Constraint::Length(6),
+            Constraint::Length(8),
+            Constraint::Length(5),
             Constraint::Min(8),
             Constraint::Length(3),
         ])
         .split(f.area());
 
-    render_top_banner(f, chunks[0]);
+    render_top_bar(f, app, chunks[0]);
     render_period_cards(f, app, chunks[1]);
     render_selected_detail(f, app, chunks[2]);
     render_activity_chart(f, app, chunks[3]);
     render_bottom_bar(f, chunks[4]);
 }
 
-fn render_top_banner(f: &mut Frame, area: Rect) {
-    let banner = Paragraph::new(" NODECODE TELEMETRY │ CODING STATS DASHBOARD ")
-        .style(
-            Style::default()
-                .fg(Color::Rgb(147, 197, 253))
-                .bg(Color::Rgb(10, 14, 23))
-                .add_modifier(Modifier::BOLD),
-        )
-        .block(Block::default().borders(Borders::ALL).title(" STATS OVERVIEW "));
-    f.render_widget(banner, area);
-}
-
-fn render_period_cards(f: &mut Frame, app: &App, area: Rect) {
+fn render_period_cards(f: &mut Frame, app: &mut App, area: Rect) {
     let cols = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
@@ -59,6 +48,7 @@ fn render_period_cards(f: &mut Frame, app: &App, area: Rect) {
     ];
 
     for (i, (period, title, accent)) in periods.iter().enumerate() {
+        app.hitboxes.period_cards[i] = cols[i];
         let is_selected = app.selected_period == *period;
         let s = app.store.query(*period).unwrap_or_default();
         let border_color = if is_selected { *accent } else { Color::Rgb(51, 65, 85) };
@@ -122,7 +112,7 @@ fn render_selected_detail(f: &mut Frame, app: &App, area: Rect) {
             Block::default()
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::Rgb(96, 165, 250)))
-                .title(" SELECTED PERIOD BREAKDOWN "),
+                .title(" SELECTED PERIOD BREAKDOWN (CLICK ANY CARD ABOVE) "),
         );
     f.render_widget(panel, area);
 }
@@ -161,7 +151,7 @@ fn render_activity_chart(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn render_bottom_bar(f: &mut Frame, area: Rect) {
-    let bar = Paragraph::new(" 1-4 / Left-Right: Select Period │ Ctrl+T or Esc: Return to Editor │ Ctrl+Q: Quit ")
+    let bar = Paragraph::new(" Click [ STATS ] or press Esc to return to Editor │ Click any period card to inspect ")
         .style(Style::default().fg(Color::Rgb(52, 211, 153)).bg(Color::Rgb(10, 14, 23)))
         .block(Block::default().borders(Borders::ALL).title(" CONTROLS "));
     f.render_widget(bar, area);

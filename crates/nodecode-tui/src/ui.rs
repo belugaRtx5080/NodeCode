@@ -20,19 +20,32 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         ])
         .split(f.area());
 
-    render_header(f, app, main_chunks[0]);
+    render_top_bar(f, app, main_chunks[0]);
 
     let body_chunks = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Length(28), Constraint::Min(10)])
         .split(main_chunks[1]);
 
+    app.hitboxes.tree_area = body_chunks[0];
     render_tree(f, app, body_chunks[0]);
     render_right_panes(f, app, body_chunks[1]);
     render_footer(f, app, main_chunks[2]);
 }
 
-fn render_header(f: &mut Frame, app: &App, area: Rect) {
+pub fn render_top_bar(f: &mut Frame, app: &mut App, area: Rect) {
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Min(20),
+            Constraint::Length(11),
+            Constraint::Length(11),
+            Constraint::Length(12),
+            Constraint::Length(10),
+            Constraint::Length(10),
+        ])
+        .split(area);
+
     let file_label = app
         .buffer
         .path
@@ -40,16 +53,40 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
         .and_then(|p| p.to_str())
         .unwrap_or("[untitled]");
 
-    let text = format!(
-        " NODECODE v0.0.5 │ {} │ Lines: {} │ Size: {} ",
+    let info = format!(
+        " NODECODE v0.0.7 │ {} │ {} lines ({}) ",
         file_label,
         format_commas(app.buffer.total_lines()),
         format_bytes(app.buffer.total_bytes())
     );
-    let widget = Paragraph::new(text)
+    let title_box = Paragraph::new(info)
         .style(Style::default().fg(Color::Rgb(147, 197, 253)).bg(Color::Rgb(10, 14, 23)))
         .block(Block::default().borders(Borders::ALL).title(" WORKSPACE "));
-    f.render_widget(widget, area);
+    f.render_widget(title_box, cols[0]);
+
+    app.hitboxes.btn_files = cols[1];
+    app.hitboxes.btn_stats = cols[2];
+    app.hitboxes.btn_run = cols[3];
+    app.hitboxes.btn_save = cols[4];
+    app.hitboxes.btn_quit = cols[5];
+
+    draw_button(f, cols[1], " FILES ", !app.show_stats && app.focus == Focus::Tree, Color::Rgb(96, 165, 250));
+    draw_button(f, cols[2], " STATS ", app.show_stats, Color::Rgb(167, 139, 250));
+    draw_button(f, cols[3], " RUN F5 ", false, Color::Rgb(52, 211, 153));
+    draw_button(f, cols[4], " SAVE ", false, Color::Rgb(251, 191, 36));
+    draw_button(f, cols[5], " QUIT ", false, Color::Rgb(248, 113, 113));
+}
+
+fn draw_button(f: &mut Frame, area: Rect, label: &str, active: bool, accent: Color) {
+    let style = if active {
+        Style::default().fg(Color::Rgb(5, 5, 8)).bg(accent).add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(accent).bg(Color::Rgb(10, 14, 23)).add_modifier(Modifier::BOLD)
+    };
+    let btn = Paragraph::new(label)
+        .style(style)
+        .block(Block::default().borders(Borders::ALL).border_style(Style::default().fg(accent)));
+    f.render_widget(btn, area);
 }
 
 fn render_tree(f: &mut Frame, app: &App, area: Rect) {
@@ -86,7 +123,7 @@ fn render_tree(f: &mut Frame, app: &App, area: Rect) {
             Block::default()
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(border_color))
-                .title(" FILES [Ctrl+E] "),
+                .title(" FILES "),
         );
     f.render_widget(widget, area);
 }
@@ -104,6 +141,7 @@ fn render_right_panes(f: &mut Frame, app: &mut App, area: Rect) {
             .split(area)
     };
 
+    app.hitboxes.editor_area = right_chunks[0];
     let viewport_height = right_chunks[0].height.saturating_sub(2) as usize;
     if app.row < app.scroll_y {
         app.scroll_y = app.row;
@@ -143,7 +181,7 @@ fn render_right_panes(f: &mut Frame, app: &mut App, area: Rect) {
             Block::default()
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(border_color))
-                .title(" EDITOR [F5: Run] "),
+                .title(" EDITOR "),
         );
     f.render_widget(editor, right_chunks[0]);
 

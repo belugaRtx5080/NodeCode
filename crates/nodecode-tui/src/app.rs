@@ -3,6 +3,7 @@ use nodecode_core::format::{format_bytes, format_commas};
 use nodecode_core::runner::run_file;
 use nodecode_core::stats::{Period, StatsStore};
 use nodecode_core::tree::{scan_workspace, TreeEntry};
+use ratatui::layout::Rect;
 use std::io;
 use std::path::Path;
 
@@ -10,6 +11,18 @@ use std::path::Path;
 pub enum Focus {
     Editor,
     Tree,
+}
+
+#[derive(Default, Clone, Copy)]
+pub struct Hitboxes {
+    pub btn_files: Rect,
+    pub btn_stats: Rect,
+    pub btn_run: Rect,
+    pub btn_save: Rect,
+    pub btn_quit: Rect,
+    pub tree_area: Rect,
+    pub editor_area: Rect,
+    pub period_cards: [Rect; 4],
 }
 
 pub struct App {
@@ -26,13 +39,14 @@ pub struct App {
     pub scroll_y: usize,
     pub status_msg: String,
     pub runner_output: Option<(String, String)>,
+    pub hitboxes: Hitboxes,
 }
 
 impl App {
     pub fn new(path: Option<String>) -> io::Result<Self> {
         let store = StatsStore::default_store()?;
         let entries = scan_workspace(".", 3);
-        let hint = "Ctrl+E: Files | Ctrl+T: Stats | F5: Run | Ctrl+S: Save | Ctrl+Q: Quit".to_string();
+        let hint = "Click top buttons or use F1:Stats F2:Files F5:Run".to_string();
 
         let (buffer, ext) = match path {
             Some(p) => {
@@ -69,6 +83,7 @@ impl App {
             scroll_y: 0,
             status_msg: hint,
             runner_output: None,
+            hitboxes: Hitboxes::default(),
         })
     }
 
@@ -84,6 +99,7 @@ impl App {
             self.col = 0;
             self.scroll_y = 0;
             self.focus = Focus::Editor;
+            self.show_stats = false;
             self.status_msg = format!("Opened {}", path.display());
         }
     }
