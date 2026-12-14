@@ -1,126 +1,140 @@
 #pragma once
 #include "nodecode.h"
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
-#include <algorithm>
 
 namespace fs = std::filesystem;
 
-struct FileItem {
-    std::string name;
-    std::string full_path;
-    bool is_dir;
-    int depth;
-};
-
-struct TabEntry {
-    std::string title;
-    std::string path;
-    NcSession* session = nullptr;
-    size_t row = 0;
-    size_t col = 0;
-    size_t scroll_y = 0;
-};
-
+struct FileItem { std::string name, full_path; bool is_dir; int depth; };
+struct TabEntry { std::string title, path; NcSession* session = nullptr; size_t row = 0, col = 0, scroll_y = 0; bool dirty = false; };
 struct RectF {
     float x = 0, y = 0, w = 0, h = 0;
-    bool contains(float px, float py) const {
-        return w > 0 && h > 0 && px >= x && px <= x + w && py >= y && py <= y + h;
-    }
+    bool contains(float px, float py) const { return w > 0 && h > 0 && px >= x && px <= x + w && py >= y && py <= y + h; }
 };
 
 class Workspace {
 public:
     std::vector<FileItem> tree;
+    std::set<std::string> collapsed_dirs;
     std::vector<TabEntry> tabs;
-    size_t active_tab = 0;
-    size_t tree_scroll = 0;
-    bool show_sidebar = true;
-    bool show_stats = false;
+    size_t active_tab = 0, tree_scroll = 0;
+    bool show_sidebar = true, show_stats = false, show_runner = false, show_palette = false;
+    std::string palette_query;
+    size_t palette_idx = 0;
     uint8_t selected_period = 3;
-    std::string runner_output;
-    bool show_runner = false;
-    std::string status_text = "Ready";
+    std::string runner_output, status_text = "Ready";
 
-    // Hitboxes
-    RectF btn_toggle_tree{};
-    RectF btn_run{};
-    RectF btn_save{};
-    RectF btn_stats{};
-    RectF sidebar_rect{};
-    RectF editor_rect{};
-    RectF tab_rects[8]{};
-    RectF period_cards[4]{};
+    RectF btn_tree{}, btn_run{}, btn_save{}, btn_stats{}, btn_palette{};
+    RectF sidebar_rect{}, editor_rect{}, tab_rects[8]{}, tab_close_rects[8]{}, period_cards[4]{};
 
     void scan_files(const fs::path& dir = ".", int depth = 0) {
         if (depth == 0) tree.clear();
-        if (depth > 3 || !fs::exists(dir)) return;
-
+        if (depth > 4 || !fs::exists(dir)) return;
         std::vector<fs::directory_entry> items;
-        for (const auto& entry : fs::directory_iterator(dir)) {
-            std::string name = entry.path().filename().string();
-            if (name[0] == '.' && name != ".gitignore") continue;
-            if (entry.is_directory() && (name == "target" || name == "build" || name == "node_modules")) continue;
-            items.push_back(entry);
+        for (const auto& e : fs::directory_iterator(dir)) {
+            std::string n = e.path().filename().string();
+            if (n[0] == '.' && n != ".gitignore") continue;
+            if (e.is_directory() && (n == "target" || n == "build" || n == "node_modules")) continue;
+            items.push_back(e);
         }
         std::sort(items.begin(), items.end(), [](const auto& a, const auto& b) {
             if (a.is_directory() != b.is_directory()) return a.is_directory() > b.is_directory();
             return a.path().filename() < b.path().filename();
         });
-
-        for (const auto& entry : items) {
-            std::string name = entry.path().filename().string();
-            std::string clean = entry.path().lexically_normal().string();
-            tree.push_back({name, clean, entry.is_directory(), depth});
-            if (entry.is_directory()) scan_files(entry.path(), depth + 1);
+        for (const auto& e : items) {
+            std::string n = e.path().filename().string();
+            std::string clean = e.path().lexically_normal().string();
+            bool is_dir = e.is_directory();
+            tree.push_back({n, clean, is_dir, depth});
+            if (is_dir && !collapsed_dirs.contains(clean)) scan_files(e.path(), depth + 1);
         }
+    }
+
+    void toggle_dir(const std::string& path) {
+        if (collapsed_dirs.contains(path)) collapsed_dirs.erase(path);
+        else collapsed_dirs.insert(path);
+        scan_files(".");
     }
 
     void open_file(const std::string& path) {
         for (size_t i = 0; i < tabs.size(); ++i) {
-            if (tabs[i].path == path) {
-                active_tab = i;
-                show_stats = false;
-                return;
-            }
+            if (tabs[i].path == path) { active_tab = i; show_stats = false; return; }
         }
-        std::string title = fs::path(path).filename().string();
-        NcSession* s = nc_session_new(path.c_str());
-        tabs.push_back({title, path, s, 0, 0, 0});
+        tabs.push_back({fs::path(path).filename().string(), path, nc_session_new(path.c_str()), 0, 0, 0, false});
         active_tab = tabs.size() - 1;
         show_stats = false;
-        status_text = "Opened " + path;
+        status_text = path;
+    }
+
+    void close_tab(size_t idx) {
+        if (tabs.size() <= 1 || idx >= tabs.size()) return;
+        nc_session_free(tabs[idx].session);
+        tabs.erase(tabs.begin() + idx);
+        if (active_tab >= tabs.size()) active_tab = tabs.size() - 1;
     }
 
     TabEntry& current() { return tabs[active_tab]; }
 
+    std::string breadcrumb() const {
+        if (tabs.empty()) return "";
+        std::string out;
+        for (char c : tabs[active_tab].path) {
+            if (c == '/') out += "  >  ";
+            else out += c;
+        }
+        return out;
+    }
+
+    std::string language_label() const {
+        if (tabs.empty()) return "Plain Text";
+        const auto& p = tabs[active_tab].path;
+        if (p.ends_with(".rs")) return "Rust";
+        if (p.ends_with(".cpp") || p.ends_with(".hpp")) return "C++20";
+        if (p.ends_with(".c") || p.ends_with(".h")) return "C";
+        if (p.ends_with(".toml")) return "TOML";
+        if (p.ends_with(".md")) return "Markdown";
+        return "Text";
+    }
+
+    std::vector<FileItem> filtered_files() const {
+        std::vector<FileItem> res;
+        for (const auto& f : tree) {
+            if (f.is_dir) continue;
+            if (palette_query.empty() || f.full_path.find(palette_query) != std::string::npos) {
+                res.push_back(f);
+            }
+        }
+        return res;
+    }
+
     void save_current() {
         if (tabs.empty()) return;
         nc_save(current().session);
-        status_text = "Saved " + current().title;
+        current().dirty = false;
+        status_text = "Saved";
     }
 
     void run_current() {
         if (tabs.empty()) return;
         save_current();
-        std::string p = current().path;
-        std::string cmd;
+        std::string p = current().path, cmd;
         if (p.ends_with(".rs")) cmd = fs::exists("Cargo.toml") ? "cargo run 2>&1" : ("rustc '" + p + "' -o /tmp/nc_bin && /tmp/nc_bin 2>&1");
         else if (p.ends_with(".cpp")) cmd = "g++ -std=c++20 -O2 '" + p + "' -o /tmp/nc_cpp && /tmp/nc_cpp 2>&1";
         else if (p.ends_with(".c")) cmd = "gcc -O2 '" + p + "' -o /tmp/nc_c && /tmp/nc_c 2>&1";
         else if (p.ends_with(".py")) cmd = "python3 '" + p + "' 2>&1";
-        else { runner_output = "No runner configured for " + p; show_runner = true; return; }
+        else { runner_output = "No runner for " + p; show_runner = true; return; }
 
         runner_output.clear();
-        FILE* pipe = popen(cmd.c_str(), "r");
-        if (pipe) {
+        if (FILE* pipe = popen(cmd.c_str(), "r")) {
             char buf[256];
             while (fgets(buf, sizeof(buf), pipe)) runner_output += buf;
             pclose(pipe);
         }
-        if (runner_output.empty()) runner_output = "(Exited cleanly with no output)";
+        if (runner_output.empty()) runner_output = "(Exited cleanly with 0 output)";
         show_runner = true;
     }
 };

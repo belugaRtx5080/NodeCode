@@ -1,45 +1,34 @@
 #pragma once
+#include "theme.hpp"
 #include <cstdint>
 #include <string>
 #include <vector>
 
-struct Color4 {
-    float r, g, b, a;
-};
-
-struct GlyphInfo {
+struct Glyph {
     float u0, v0, u1, v1;
-    int width, height;
-    int bearing_x, bearing_y;
-    int advance;
+    int w, h, bx, by, adv;
 };
 
 class GpuRenderer {
 public:
-    bool init(int win_w, int win_h, int font_px = 18);
+    bool init(int win_w, int win_h, int font_px);
     void shutdown();
     void begin_frame(int win_w, int win_h, Color4 clear_col);
-    void draw_rect(float x, float y, float w, float h, Color4 col);
-    void draw_border(float x, float y, float w, float h, float thick, Color4 col);
-    float draw_text(float x, float y, const std::string& text, Color4 col);
-    float draw_highlighted_text(float x, float y, const std::string& text, const uint8_t* kinds, size_t len);
+    void rect(float x, float y, float w, float h, Color4 col);
+    void border(float x, float y, float w, float h, float t, Color4 col);
+    float text(float x, float y, const std::string& s, Color4 col);
+    float code_text(float x, float y, const std::string& s, const uint8_t* kinds, size_t len);
     void flush();
 
-    float cell_width() const { return cell_w_; }
-    float line_height() const { return line_h_; }
+    float cw() const { return cw_; }
+    float lh() const { return lh_; }
 
 private:
-    struct Vertex {
-        float x, y, u, v;
-        float r, g, b, a;
-        float is_text;
-    };
-
-    unsigned int vao_ = 0, vbo_ = 0, shader_ = 0, atlas_tex_ = 0;
-    int win_w_ = 1280, win_h_ = 800;
-    float cell_w_ = 10.0f, line_h_ = 22.0f;
-    GlyphInfo glyphs_[128]{};
-    std::vector<Vertex> batch_;
-
-    void push_quad(float x, float y, float w, float h, float u0, float v0, float u1, float v1, Color4 c, float is_text);
+    struct Vtx { float x, y, u, v, r, g, b, a, tex; };
+    unsigned int vao_ = 0, vbo_ = 0, prog_ = 0, atlas_ = 0;
+    int w_ = 1440, h_ = 900;
+    float cw_ = 11.0f, lh_ = 24.0f;
+    Glyph glyphs_[128]{};
+    std::vector<Vtx> batch_;
+    void quad(float x, float y, float w, float h, float u0, float v0, float u1, float v1, Color4 c, float tex);
 };
