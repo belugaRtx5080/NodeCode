@@ -11,8 +11,8 @@ int main(int argc, char** argv) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 
-    SDL_Window* win = SDL_CreateWindow("NodeCode v0.1.3", 1440, 900,
-                                       SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    SDL_Window* win = SDL_CreateWindow("NodeCode v0.1.4", 1440, 900,
+                                       SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     if (!win) return 1;
     SDL_GLContext gl = SDL_GL_CreateContext(win);
     SDL_GL_SetSwapInterval(1); // Native 280Hz VSync
@@ -21,10 +21,10 @@ int main(int argc, char** argv) {
     if (density <= 0.0f) density = 1.0f;
 
     int init_w = 1440, init_h = 900;
-    SDL_GetWindowSizeInPixels(win, &init_w, &init_h);
+    SDL_GetWindowSize(win, &init_w, &init_h);
 
     GpuRenderer renderer;
-    if (!renderer.init(init_w, init_h, (int)std::round(16.0f * density))) return 1;
+    if (!renderer.init(init_w, init_h, 21)) return 1;
 
     Workspace ws;
     ws.scan_files(".");
@@ -42,8 +42,8 @@ int main(int argc, char** argv) {
             else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
                 float mx, my;
                 SDL_GetMouseState(&mx, &my);
-                mx *= density;
-                my *= density;
+                
+                
                 if (ws.show_sidebar && ws.sidebar_rect.contains(mx, my)) {
                     if (ev.wheel.y > 0 && ws.tree_scroll > 0) ws.tree_scroll--;
                     else if (ev.wheel.y < 0 && ws.tree_scroll + 1 < ws.tree.size()) ws.tree_scroll++;
@@ -54,8 +54,8 @@ int main(int argc, char** argv) {
                     else if (ev.wheel.y < 0 && max_r > 0) tab.row = std::min<size_t>(tab.row + 3, max_r - 1);
                 }
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) {
-                float mx = ev.button.x * density;
-                float my = ev.button.y * density;
+                float mx = ev.button.x;
+                float my = ev.button.y;
                 float tab_h = std::floor(renderer.line_height() + 14.0f);
 
                 if (ws.btn_toggle_tree.contains(mx, my)) ws.show_sidebar = !ws.show_sidebar;
@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
         }
 
         int w = 1440, h = 900;
-        SDL_GetWindowSizeInPixels(win, &w, &h);
+        SDL_GetWindowSize(win, &w, &h);
         render_zed_ui(renderer, ws, w, h);
         SDL_GL_SwapWindow(win);
     }
