@@ -133,8 +133,8 @@ bool GpuRenderer::init(int win_w, int win_h, int font_px) {
     glBindTexture(GL_TEXTURE_2D, atlas_tex_);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, ATLAS_W, ATLAS_H, 0, GL_RED, GL_UNSIGNED_BYTE, pixels.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
     FT_Done_Face(face);
     FT_Done_FreeType(ft);
@@ -182,11 +182,11 @@ void GpuRenderer::draw_border(float x, float y, float w, float h, float t, Color
 
 float GpuRenderer::draw_text(float x, float y, const std::string& text, Color4 col) {
     float cx = x;
-    float baseline = y + line_h_ * 0.76f;
+    float baseline = std::floor(y + line_h_ * 0.76f);
     for (unsigned char ch : text) {
         if (ch < 32 || ch >= 127) { cx += cell_w_; continue; }
         const auto& g = glyphs_[ch];
-        push_quad(cx + g.bearing_x, baseline - g.bearing_y, (float)g.width, (float)g.height,
+        push_quad(std::floor(cx + g.bearing_x), std::floor(baseline - g.bearing_y), (float)g.width, (float)g.height,
                   g.u0, g.v0, g.u1, g.v1, col, 1.0f);
         cx += (float)g.advance;
     }
@@ -208,13 +208,13 @@ static Color4 token_palette(uint8_t kind) {
 
 float GpuRenderer::draw_highlighted_text(float x, float y, const std::string& text, const uint8_t* kinds, size_t len) {
     float cx = x;
-    float baseline = y + line_h_ * 0.76f;
+    float baseline = std::floor(y + line_h_ * 0.76f);
     for (size_t i = 0; i < text.size(); ++i) {
         unsigned char ch = (unsigned char)text[i];
         if (ch < 32 || ch >= 127) { cx += cell_w_; continue; }
         const auto& g = glyphs_[ch];
         Color4 c = (i < len) ? token_palette(kinds[i]) : token_palette(0);
-        push_quad(cx + g.bearing_x, baseline - g.bearing_y, (float)g.width, (float)g.height,
+        push_quad(std::floor(cx + g.bearing_x), std::floor(baseline - g.bearing_y), (float)g.width, (float)g.height,
                   g.u0, g.v0, g.u1, g.v1, c, 1.0f);
         cx += (float)g.advance;
     }

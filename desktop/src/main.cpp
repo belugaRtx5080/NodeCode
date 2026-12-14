@@ -9,14 +9,14 @@ int main(int argc, char** argv) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 
-    SDL_Window* win = SDL_CreateWindow("NodeCode v0.1.1", 1360, 840,
-                                       SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+    SDL_Window* win = SDL_CreateWindow("NodeCode v0.1.2", 1360, 840,
+                                       SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!win) return 1;
     SDL_GLContext gl = SDL_GL_CreateContext(win);
     SDL_GL_SetSwapInterval(1);
 
     GpuRenderer renderer;
-    if (!renderer.init(1360, 840, 17)) return 1;
+    if (!renderer.init(1360, 840, (int)(16 * SDL_GetWindowDisplayScale(win)))) return 1;
 
     Workspace ws;
     ws.scan_files(".");
@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
                         size_t r_idx = tab.scroll_y + (size_t)((my - 40.0f) / renderer.line_height());
                         if (r_idx < nc_total_lines(tab.session)) {
                             tab.row = r_idx;
-                            float code_x = ws.editor_rect.x + 12.0f + 6.0f * renderer.cell_width();
+                            float code_x = ws.editor_rect.x + std::floor(renderer.cell_width() * 6.5f) + 14.0f;
                             char buf[4096]{};
                             size_t len = nc_get_line(tab.session, tab.row, buf, sizeof(buf));
                             size_t c = mx > code_x ? (size_t)((mx - code_x) / renderer.cell_width()) : 0;
