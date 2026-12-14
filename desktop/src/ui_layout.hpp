@@ -75,12 +75,13 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
     r.text(mx + 10.0f, 6.0f, ws.show_sidebar ? "<<" : ">>", tree_hov ? TEXT_MAIN : TEXT_DIM);
     r.rect(mx + btn_tw, 0, 1.0f, tab_h, BORDER);
 
-    float act_w = std::floor(r.cw() * 8.0f);
+    float act_w = std::floor(r.cw() * 7.5f);
     ws.btn_stats   = {(float)w - act_w, 0, act_w, tab_h};
     ws.btn_save    = {ws.btn_stats.x - act_w, 0, act_w, tab_h};
     ws.btn_run     = {ws.btn_save.x - act_w - 6.0f, 0, act_w + 6.0f, tab_h};
-    ws.btn_map     = {ws.btn_run.x - act_w + 10.0f, 0, act_w - 10.0f, tab_h};
-    ws.btn_palette = {ws.btn_map.x - act_w - 10.0f, 0, act_w + 10.0f, tab_h};
+    ws.btn_term    = {ws.btn_run.x - act_w, 0, act_w, tab_h};
+    ws.btn_map     = {ws.btn_term.x - act_w + 8.0f, 0, act_w - 8.0f, tab_h};
+    ws.btn_palette = {ws.btn_map.x - act_w - 8.0f, 0, act_w + 8.0f, tab_h};
 
     float tx = mx + btn_tw + 1.0f;
     for (size_t i = 0; i < ws.tabs.size() && i < 8; ++i) {
@@ -107,11 +108,12 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         if (active) r.rect(b.x, 0, b.w, 2.0f, BLUE);
         r.text(b.x + pad_x, 6.0f, lbl, (active || hov) ? TEXT_MAIN : TEXT_DIM);
     };
-    draw_top_action(ws.btn_palette, 10.0f, "Open ^P", ws.show_palette);
-    draw_top_action(ws.btn_map,     12.0f, "Map",     ws.show_minimap);
-    draw_top_action(ws.btn_run,     12.0f, "Run F5",  ws.show_runner);
-    draw_top_action(ws.btn_save,    14.0f, "Save",    false);
-    draw_top_action(ws.btn_stats,   14.0f, "Stats",   ws.show_stats);
+    draw_top_action(ws.btn_palette, 8.0f,  "Open ^P", ws.show_palette);
+    draw_top_action(ws.btn_map,     10.0f, "Map",     ws.show_minimap);
+    draw_top_action(ws.btn_term,    10.0f, "Term",    ws.term.open);
+    draw_top_action(ws.btn_run,     10.0f, "Run F5",  false);
+    draw_top_action(ws.btn_save,    12.0f, "Save",    false);
+    draw_top_action(ws.btn_stats,   12.0f, "Stats",   ws.show_stats);
 
     ws.editor_rect = {mx, tab_h, mw, body_h};
     if (ws.show_stats && !ws.tabs.empty()) {
@@ -141,8 +143,8 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         r.text(mx + 16.0f, tab_h + 3.0f, ws.breadcrumb(), TEXT_DIM);
 
         float code_top = tab_h + path_h;
-        float runner_h = ws.show_runner ? std::floor((body_h - path_h) * 0.30f) : 0.0f;
-        float code_h = body_h - path_h - runner_h;
+        float term_h = ws.term.open ? std::floor((body_h - path_h) * 0.34f) : 0.0f;
+        float code_h = body_h - path_h - term_h;
         size_t vis_rows = (size_t)((code_h - 12.0f) / r.lh());
 
         if (!ws.dragging_minimap && !ws.dragging_editor) {
@@ -187,10 +189,12 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
             if (tab.has_sel && r_idx >= sel_start.first && r_idx <= sel_end.first) {
                 size_t c_from = (r_idx == sel_start.first) ? sel_start.second : 0;
                 size_t c_to   = (r_idx == sel_end.first) ? sel_end.second : (len + 1);
-                if (c_to > c_from) r.rect(code_x + (float)c_from * r.cw(), ry, (float)(c_to - c_from) * r.cw(), r.lh(), BG_SELECTION);
-            }
+if (c_to > c_from) r.rect(code_x + (float)c_from * r.cw(), ry, (float)(c_to - c_from) * r.cw(), r.lh(), BG_SELECTION);
+}
 r.code_text(code_x, ry, std::string(line_buf, len), kind_buf, len);
-if (r_idx == tab.row) r.rect(std::floor(code_x + tab.col * r.cw()), ry + 2.0f, 2.0f, r.lh() - 4.0f, BLUE);
+if (r_idx == tab.row && !ws.term.open) {
+r.rect(std::floor(code_x + tab.col * r.cw()), ry + 2.0f, 2.0f, r.lh() - 4.0f, BLUE);
+}
 }
 if (ws.show_minimap) render_minimap(r, ws, mx + code_w, code_top, map_w, code_h, vis_rows);
 if (ws.show_find) {
@@ -202,18 +206,8 @@ std::snprintf(count_buf, sizeof(count_buf), "%zu/%zu", ws.find_matches.empty() ?
 r.text(fx + 10.0f, fy + 6.0f, "Find: " + ws.find_query + "_", TEXT_MAIN);
 r.text(fx + fw - (float)std::strlen(count_buf) * r.cw() - 10.0f, fy + 6.0f, count_buf, BLUE);
 }
-if (ws.show_runner) {
-float ry = code_top + code_h;
-r.rect(mx, ry, mw, runner_h, BG_SIDEBAR); r.rect(mx, ry, mw, 1.0f, BORDER);
-r.text(mx + 14.0f, ry + 6.0f, "OUTPUT  (Esc to close)", TEXT_DIM);
-size_t pos = 0, ln = 0;
-while (pos < ws.runner_output.size() && ln < 6) {
-size_t nl = ws.runner_output.find('\n', pos);
-std::string sub = ws.runner_output.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
-r.text(mx + 14.0f, ry + 10.0f + (ln + 1) * r.lh(), sub, TEXT_MAIN);
-if (nl == std::string::npos) break;
-pos = nl + 1; ln++;
-}
+if (ws.term.open) {
+ws.term.render(r, mx, code_top + code_h, mw, term_h);
 }
 }
 if (ws.show_palette || ws.file_modal != FileModal::None) {

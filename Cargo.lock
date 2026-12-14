@@ -246,18 +246,18 @@ dependencies = [
 
 [[package]]
 name = "nodecode-cli"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "nodecode-core",
 ]
 
 [[package]]
 name = "nodecode-core"
-version = "0.4.2"
+version = "0.5.0"
 
 [[package]]
 name = "nodecode-tui"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "crossterm",
  "nodecode-core",

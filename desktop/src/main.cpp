@@ -162,6 +162,7 @@ int main(int argc, char** argv) {
                 else if (ws.btn_tree.contains(mx, my)) ws.show_sidebar = !ws.show_sidebar;
                 else if (ws.btn_palette.contains(mx, my)) { ws.show_palette = !ws.show_palette; ws.palette_query.clear(); ws.palette_idx = 0; }
                 else if (ws.btn_map.contains(mx, my)) ws.show_minimap = !ws.show_minimap;
+                else if (ws.btn_term.contains(mx, my)) ws.term.open = !ws.term.open;
                 else if (ws.btn_run.contains(mx, my)) ws.run_current();
                 else if (ws.btn_save.contains(mx, my)) ws.save_current();
                 else if (ws.btn_stats.contains(mx, my)) ws.show_stats = !ws.show_stats;
@@ -185,11 +186,12 @@ int main(int argc, char** argv) {
                         ws.dragging_minimap = true;
                         ws.scrub_minimap(my, vis_rows);
                     } else if (ws.editor_rect.contains(mx, my) && my > tab_h + path_h && !ws.tabs.empty()) {
+                        ws.term.open = false;
                         locate_cursor(renderer, ws, mx, my, tab_h, path_h);
                         ws.current().clear_sel();
-                        ws.current().has_sel = true;
-                        ws.dragging_editor = true;
-                    }
+ws.current().has_sel = true;
+ws.dragging_editor = true;
+}
 }
 } else if (ev.type == SDL_EVENT_TEXT_INPUT) {
 if (ws.file_modal != FileModal::None) {
@@ -201,6 +203,9 @@ if (ch >= 32 && ch < 127) { ws.palette_query.push_back((char)ch); ws.palette_idx
 } else if (ws.show_find) {
 for (unsigned char ch : std::string(ev.text.text))
 if (ch >= 32 && ch < 127) { ws.find_query.push_back((char)ch); ws.find_idx = 0; ws.update_search(false); }
+} else if (ws.term.open) {
+for (unsigned char ch : std::string(ev.text.text))
+if (ch >= 32 && ch < 127 && ch != '`') ws.term.input.push_back((char)ch);
 } else if (!ws.show_stats && !ws.tabs.empty()) {
 ws.delete_selection_if_any();
 auto& tab = ws.current();
@@ -231,6 +236,19 @@ if (k == SDLK_ESCAPE) { ws.show_find = false; ws.find_matches.clear(); continue;
 if (k == SDLK_BACKSPACE) { if (!ws.find_query.empty()) ws.find_query.pop_back(); ws.find_idx = 0; ws.update_search(false); continue; }
 if (k == SDLK_RETURN) { ws.update_search(true); continue; }
 }
+if (ctrl && k == SDLK_GRAVE) { ws.term.open = !ws.term.open; continue; }
+if (ws.term.open && !ctrl) {
+if (k == SDLK_ESCAPE) { ws.term.open = false; continue; }
+if (k == SDLK_BACKSPACE && !ws.term.input.empty()) { ws.term.input.pop_back(); continue; }
+if (k == SDLK_UP && !ws.term.history.empty()) { ws.term.input = ws.term.history.back(); continue; }
+if (k == SDLK_RETURN) {
+std::string cmd = ws.term.input;
+ws.term.input.clear();
+ws.term.run_command(cmd);
+ws.scan_files(".");
+continue;
+}
+}
 if (ctrl && k == SDLK_Q) running = false;
 else if (ctrl && shift && k == SDLK_N) ws.start_modal(FileModal::NewDir);
 else if (ctrl && k == SDLK_N) ws.start_modal(FileModal::NewFile);
@@ -242,7 +260,7 @@ else if (ctrl && k == SDLK_T) ws.show_stats = !ws.show_stats;
 else if (ctrl && k == SDLK_E) ws.show_sidebar = !ws.show_sidebar;
 else if (ctrl && k == SDLK_M) ws.show_minimap = !ws.show_minimap;
 else if (k == SDLK_F5) ws.run_current();
-else if (k == SDLK_ESCAPE) { ws.ctx_target = ContextTarget::None; ws.show_runner = false; ws.show_stats = false; ws.show_find = false; if (!ws.tabs.empty()) ws.current().clear_sel(); }
+else if (k == SDLK_ESCAPE) { ws.ctx_target = ContextTarget::None; ws.term.open = false; ws.show_stats = false; ws.show_find = false; if (!ws.tabs.empty()) ws.current().clear_sel(); }
 else if (!ws.show_stats && !ws.tabs.empty()) {
 auto& tab = ws.current();
 if (ctrl && k == SDLK_Z) { if (nc_undo(tab.session, tab.row, tab.col, &tab.row, &tab.col)) { tab.clear_sel(); tab.dirty = true; } }
