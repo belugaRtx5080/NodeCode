@@ -16,9 +16,9 @@ inline std::vector<MenuItem> get_context_items(ContextTarget target) {
     using namespace Zed;
     if (target == ContextTarget::Sidebar) {
         return {
-            {"New File...",   1, BLUE},
-            {"New Folder...", 2, CYAN},
-            {"Rename...",     3, AMBER},
+            {"New File...",   1, TEXT_MAIN},
+            {"New Folder...", 2, TEXT_MAIN},
+            {"Rename...",     3, TEXT_MAIN},
             {"Delete",        4, RED},
         };
     }
@@ -26,7 +26,7 @@ inline std::vector<MenuItem> get_context_items(ContextTarget target) {
         {"Cut",        10, TEXT_MAIN},
         {"Copy",       11, TEXT_MAIN},
         {"Paste",      12, TEXT_MAIN},
-        {"Select All", 13, BLUE},
+        {"Select All", 13, TEXT_MAIN},
     };
 }
 
@@ -41,7 +41,7 @@ inline void render_context_menu(GpuRenderer& r, Workspace& ws) {
 
     ws.ctx_rect = {ws.ctx_x, ws.ctx_y, mw, mh};
     r.rect(ws.ctx_x, ws.ctx_y, mw, mh, BG_SIDEBAR);
-    r.border(ws.ctx_x, ws.ctx_y, mw, mh, 1.0f, BLUE);
+    r.border(ws.ctx_x, ws.ctx_y, mw, mh, 1.0f, BORDER);
 
     for (size_t i = 0; i < items.size(); ++i) {
         float iy = ws.ctx_y + 3.0f + (float)i * row_h;
