@@ -214,3 +214,49 @@ pub extern "C" fn nc_format_commas(value: u64, out_buf: *mut c_char, max_len: us
 pub extern "C" fn nc_format_bytes(bytes: u64, out_buf: *mut c_char, max_len: usize) -> usize {
     write_c_str(&format_bytes(bytes), out_buf, max_len)
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nc_extract_range(
+    session: *const NcSession,
+    r1: usize,
+    c1: usize,
+    r2: usize,
+    c2: usize,
+    out_buf: *mut c_char,
+    max_len: usize,
+) -> usize {
+    if session.is_null() { return 0; }
+    let text = unsafe { (*session).buffer.extract_range(r1, c1, r2, c2) };
+    write_c_str(&text, out_buf, max_len)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nc_delete_range(
+    session: *mut NcSession,
+    r1: usize,
+    c1: usize,
+    r2: usize,
+c2: usize,
+out_row: *mut usize,
+out_col: *mut usize,
+) {
+if session.is_null() { return; }
+let (r, c) = unsafe { (*session).buffer.delete_range(r1, c1, r2, c2) };
+if !out_row.is_null() { unsafe { *out_row = r; } }
+if !out_col.is_null() { unsafe { *out_col = c; } }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn nc_insert_text(
+session: *mut NcSession,
+row: usize,
+col: usize,
+text: *const c_char,
+out_row: *mut usize,
+out_col: *mut usize,
+) {
+if session.is_null() || text.is_null() { return; }
+let Ok(s) = unsafe { CStr::from_ptr(text) }.to_str() else { return; };
+let (r, c) = unsafe { (*session).buffer.insert_text(row, col, s) };
+if !out_row.is_null() { unsafe { *out_row = r; } }
+if !out_col.is_null() { unsafe { *out_col = c; } }
+}

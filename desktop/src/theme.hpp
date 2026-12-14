@@ -8,6 +8,7 @@ namespace Zed {
     constexpr Color4 BG_EDITOR     {0.118f, 0.125f, 0.145f, 1.0f}; // #1E2025
     constexpr Color4 BG_SIDEBAR    {0.094f, 0.102f, 0.122f, 1.0f}; // #181A1F
     constexpr Color4 BG_ACTIVE_ROW {0.157f, 0.173f, 0.204f, 1.0f}; // #282C34
+    constexpr Color4 BG_SELECTION  {0.180f, 0.263f, 0.396f, 1.0f}; // #2E4365
     constexpr Color4 BG_PANEL      {0.106f, 0.114f, 0.133f, 1.0f}; // #1B1D22
     constexpr Color4 BORDER        {0.200f, 0.220f, 0.259f, 1.0f}; // #333842
 

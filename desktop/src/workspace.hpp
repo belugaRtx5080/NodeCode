@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -14,8 +15,18 @@ struct TabEntry {
     std::string title, path;
     NcSession* session = nullptr;
     size_t row = 0, col = 0, scroll_y = 0;
+    size_t sel_row = 0, sel_col = 0;
+    bool has_sel = false;
     float smooth_scroll = 0.0f;
     bool dirty = false;
+
+    void clear_sel() { has_sel = false; sel_row = row; sel_col = col; }
+    void start_sel() { if (!has_sel) { sel_row = row; sel_col = col; has_sel = true; } }
+    std::pair<std::pair<size_t, size_t>, std::pair<size_t, size_t>> ordered_sel() const {
+        auto a = std::make_pair(sel_row, sel_col);
+        auto b = std::make_pair(row, col);
+        return (a <= b) ? std::make_pair(a, b) : std::make_pair(b, a);
+    }
 };
 struct RectF {
     float x = 0, y = 0, w = 0, h = 0;
@@ -29,7 +40,7 @@ public:
     std::vector<TabEntry> tabs;
     size_t active_tab = 0, tree_scroll = 0;
     bool show_sidebar = true, show_minimap = true, show_stats = false, show_runner = false, show_palette = false;
-    bool dragging_minimap = false;
+    bool dragging_minimap = false, dragging_editor = false;
     std::string palette_query;
     size_t palette_idx = 0;
     uint8_t selected_period = 3;
@@ -71,7 +82,7 @@ public:
         for (size_t i = 0; i < tabs.size(); ++i) {
             if (tabs[i].path == path) { active_tab = i; show_stats = false; return; }
         }
-        tabs.push_back({fs::path(path).filename().string(), path, nc_session_new(path.c_str()), 0, 0, 0, 0.0f, false});
+        tabs.push_back({fs::path(path).filename().string(), path, nc_session_new(path.c_str()), 0, 0, 0, 0, 0, false, 0.0f, false});
         active_tab = tabs.size() - 1;
         show_stats = false;
         status_text = path;
@@ -86,17 +97,28 @@ public:
 
     TabEntry& current() { return tabs[active_tab]; }
 
+    void delete_selection_if_any() {
+        if (tabs.empty()) return;
+        auto& tab = current();
+        if (!tab.has_sel) return;
+        if (tab.sel_row != tab.row || tab.sel_col != tab.col) {
+            nc_delete_range(tab.session, tab.sel_row, tab.sel_col, tab.row, tab.col, &tab.row, &tab.col);
+            tab.dirty = true;
+        }
+        tab.clear_sel();
+    }
+
     void scrub_minimap(float mouse_y, size_t vis_rows) {
         if (tabs.empty() || minimap_rect.h <= 12.0f) return;
         auto& tab = current();
         uint64_t total = nc_total_lines(tab.session);
         if (total == 0) return;
-
         float ratio = std::clamp((mouse_y - minimap_rect.y - 6.0f) / (minimap_rect.h - 12.0f), 0.0f, 1.0f);
         size_t max_scroll = total > vis_rows ? (size_t)total - vis_rows : 0;
         tab.scroll_y = (size_t)(ratio * (float)max_scroll);
         tab.row = std::min<size_t>((size_t)(ratio * (float)(total - 1)), (size_t)total - 1);
         tab.col = 0;
+        tab.clear_sel();
     }
 
     std::string breadcrumb() const {
@@ -123,10 +145,8 @@ public:
     std::vector<FileItem> filtered_files() const {
         std::vector<FileItem> res;
         for (const auto& f : tree) {
-            if (f.is_dir) continue;
-            if (palette_query.empty() || f.full_path.find(palette_query) != std::string::npos) {
+            if (!f.is_dir && (palette_query.empty() || f.full_path.find(palette_query) != std::string::npos))
                 res.push_back(f);
-            }
         }
         return res;
     }
@@ -147,7 +167,6 @@ public:
         else if (p.ends_with(".c")) cmd = "gcc -O2 '" + p + "' -o /tmp/nc_c && /tmp/nc_c 2>&1";
         else if (p.ends_with(".py")) cmd = "python3 '" + p + "' 2>&1";
         else { runner_output = "No runner for " + p; show_runner = true; return; }
-
         runner_output.clear();
         if (FILE* pipe = popen(cmd.c_str(), "r")) {
             char buf[256];

@@ -82,7 +82,72 @@ impl TextBuffer {
         Some((next.row, next.col))
     }
 
-    /// Inserts a character (with auto-closing pairs) and returns new column
+    fn normalize_range(&self, r1: usize, c1: usize, r2: usize, c2: usize) -> ((usize, usize), (usize, usize)) {
+        let max_r = self.lines.len().saturating_sub(1);
+        let r1 = r1.min(max_r);
+        let r2 = r2.min(max_r);
+        let c1 = c1.min(self.lines[r1].len());
+        let c2 = c2.min(self.lines[r2].len());
+        if (r1, c1) <= (r2, c2) { ((r1, c1), (r2, c2)) } else { ((r2, c2), (r1, c1)) }
+    }
+
+    pub fn extract_range(&self, r1: usize, c1: usize, r2: usize, c2: usize) -> String {
+        if self.lines.is_empty() { return String::new(); }
+        let ((sr, sc), (er, ec)) = self.normalize_range(r1, c1, r2, c2);
+        if sr == er {
+            return self.lines[sr][sc..ec].to_string();
+        }
+        let mut out = String::from(&self.lines[sr][sc..]);
+        for r in (sr + 1)..er {
+            out.push('\n');
+            out.push_str(&self.lines[r]);
+        }
+        out.push('\n');
+        out.push_str(&self.lines[er][..ec]);
+        out
+    }
+
+    pub fn delete_range(&mut self, r1: usize, c1: usize, r2: usize, c2: usize) -> (usize, usize) {
+        if self.lines.is_empty() { return (0, 0); }
+        let ((sr, sc), (er, ec)) = self.normalize_range(r1, c1, r2, c2);
+        if (sr, sc) == (er, ec) { return (sr, sc); }
+        self.push_undo(sr, sc);
+        let tail = self.lines[er][ec..].to_string();
+        self.lines[sr].truncate(sc);
+        self.lines[sr].push_str(&tail);
+        if er > sr {
+            self.lines.drain((sr + 1)..=er);
+        }
+        (sr, sc)
+    }
+
+    pub fn insert_text(&mut self, mut row: usize, mut col: usize, text: &str) -> (usize, usize) {
+        self.push_undo(row, col);
+        let clean = text.replace("\r\n", "\n").replace('\r', "\n");
+        let parts: Vec<&str> = clean.split('\n').collect();
+        if parts.is_empty() || row >= self.lines.len() { return (row, col); }
+
+        let idx = col.min(self.lines[row].len());
+        let tail = self.lines[row].split_off(idx);
+        self.lines[row].push_str(parts[0]);
+
+        if parts.len() == 1 {
+            col = self.lines[row].len();
+            self.lines[row].push_str(&tail);
+            return (row, col);
+        }
+
+        for part in &parts[1..parts.len() - 1] {
+            row += 1;
+            self.lines.insert(row, (*part).to_string());
+        }
+        row += 1;
+        let last_part = parts[parts.len() - 1];
+        col = last_part.len();
+        self.lines.insert(row, format!("{}{}", last_part, tail));
+        (row, col)
+    }
+
     pub fn insert_char(&mut self, row: usize, col: usize, ch: char) -> usize {
         self.push_undo(row, col);
         if let Some(line) = self.lines.get_mut(row) {
@@ -103,7 +168,6 @@ impl TextBuffer {
         col
     }
 
-    /// Splits the line with smart auto-indent and returns (new_row, new_col)
     pub fn insert_newline(&mut self, row: usize, col: usize) -> (usize, usize) {
         self.push_undo(row, col);
         if let Some(line) = self.lines.get_mut(row) {
@@ -124,7 +188,6 @@ impl TextBuffer {
         (row, col)
     }
 
-    /// Deletes one character backward; returns updated (row, col)
     pub fn backspace(&mut self, row: usize, col: usize) -> (usize, usize) {
         self.push_undo(row, col);
         if col > 0 {
@@ -154,7 +217,6 @@ impl TextBuffer {
         text_bytes + newlines
     }
 
-    /// Saves the buffer and returns (new_lines_written, new_bytes_written)
     pub fn save(&mut self) -> std::io::Result<(u64, u64)> {
         let Some(ref path) = self.path else {
             return Err(std::io::Error::other("No file path set"));

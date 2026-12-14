@@ -120,12 +120,11 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         float code_h = body_h - path_h - runner_h;
         size_t vis_rows = (size_t)((code_h - 12.0f) / r.lh());
 
-        if (!ws.dragging_minimap) {
+        if (!ws.dragging_minimap && !ws.dragging_editor) {
             if (tab.row < tab.scroll_y) tab.scroll_y = tab.row;
             if (vis_rows > 0 && tab.row >= tab.scroll_y + vis_rows) tab.scroll_y = tab.row + 1 - vis_rows;
         }
 
-        // Smooth glide interpolation at 280Hz
         float diff = (float)tab.scroll_y - tab.smooth_scroll;
         if (std::fabs(diff) < 0.02f) tab.smooth_scroll = (float)tab.scroll_y;
         else tab.smooth_scroll += diff * 0.25f;
@@ -141,6 +140,7 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         uint64_t total = nc_total_lines(tab.session);
         char line_buf[4096]{};
         uint8_t kind_buf[4096]{};
+        auto [sel_start, sel_end] = tab.ordered_sel();
 
         for (size_t i = 0; i <= vis_rows && (base_row + i) < total; ++i) {
             size_t r_idx = base_row + i;
@@ -155,6 +155,16 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
             size_t len = nc_get_line(tab.session, r_idx, line_buf, sizeof(line_buf));
             nc_highlight_line(tab.session, r_idx, kind_buf, sizeof(kind_buf));
             float code_x = std::floor(mx + gutter_w + 16.0f);
+
+            // Render selection highlight rectangle on this row
+            if (tab.has_sel && r_idx >= sel_start.first && r_idx <= sel_end.first) {
+                size_t c_from = (r_idx == sel_start.first) ? sel_start.second : 0;
+                size_t c_to   = (r_idx == sel_end.first) ? sel_end.second : (len + 1);
+                if (c_to > c_from) {
+                    r.rect(code_x + (float)c_from * r.cw(), ry, (float)(c_to - c_from) * r.cw(), r.lh(), BG_SELECTION);
+                }
+            }
+
             r.code_text(code_x, ry, std::string(line_buf, len), kind_buf, len);
 
             if (r_idx == tab.row) {
@@ -163,9 +173,7 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
             }
         }
 
-        if (ws.show_minimap) {
-            render_minimap(r, ws, mx + code_w, code_top, map_w, code_h, vis_rows);
-        }
+        if (ws.show_minimap) render_minimap(r, ws, mx + code_w, code_top, map_w, code_h, vis_rows);
 
         if (ws.show_runner) {
             float ry = code_top + code_h;
@@ -190,25 +198,21 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         auto matches = ws.filtered_files();
         size_t show_n = std::min<size_t>(8, matches.size());
         float ph = std::floor((show_n + 2) * (r.lh() + 6.0f));
-
         r.rect(px, py, pw, ph, BG_SIDEBAR);
         r.border(px, py, pw, ph, 1.0f, BLUE);
         r.text(px + 14.0f, py + 8.0f, "> " + ws.palette_query + "_", TEXT_MAIN);
         r.rect(px, py + r.lh() + 12.0f, pw, 1.0f, BORDER);
-
-        for (size_t i = 0; i < show_n; ++i) {
-            float ry = py + r.lh() + 18.0f + i * (r.lh() + 4.0f);
-            if (i == ws.palette_idx) r.rect(px + 1.0f, ry - 2.0f, pw - 2.0f, r.lh() + 4.0f, BG_ACTIVE_ROW);
-            r.text(px + 14.0f, ry, matches[i].full_path, i == ws.palette_idx ? BLUE : TEXT_DIM);
-        }
-    }
-
-    float fy = (float)h - foot_h;
-    r.rect(0, fy, (float)w, foot_h, BG_SIDEBAR);
-    r.rect(0, fy, (float)w, 1.0f, BORDER);
-
-    if (!ws.tabs.empty()) {
-        const auto& tab = ws.current();
+for (size_t i = 0; i < show_n; ++i) {
+float ry = py + r.lh() + 18.0f + i * (r.lh() + 4.0f);
+if (i == ws.palette_idx) r.rect(px + 1.0f, ry - 2.0f, pw - 2.0f, r.lh() + 4.0f, BG_ACTIVE_ROW);
+r.text(px + 14.0f, ry, matches[i].full_path, i == ws.palette_idx ? BLUE : TEXT_DIM);
+}
+}
+float fy = (float)h - foot_h;
+r.rect(0, fy, (float)w, foot_h, BG_SIDEBAR);
+r.rect(0, fy, (float)w, 1.0f, BORDER);
+if (!ws.tabs.empty()) {
+const auto& tab = ws.current();
 NcPeriodSummary s24 = nc_query_stats(tab.session, 0);
 NcPeriodSummary sall = nc_query_stats(tab.session, 3);
 char pos_buf[64];
