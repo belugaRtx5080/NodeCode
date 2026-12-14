@@ -12,6 +12,7 @@
 namespace fs = std::filesystem;
 
 enum class FileModal { None, NewFile, NewDir, Rename };
+enum class ContextTarget { None, Sidebar, Editor };
 
 struct FileItem { std::string name, full_path; bool is_dir; int depth; };
 struct TabEntry {
@@ -45,6 +46,10 @@ public:
     bool show_sidebar = true, show_minimap = true, show_stats = false, show_runner = false;
     bool show_palette = false, show_find = false;
     FileModal file_modal = FileModal::None;
+    ContextTarget ctx_target = ContextTarget::None;
+    float ctx_x = 0, ctx_y = 0, mouse_x = 0, mouse_y = 0;
+    RectF ctx_rect{};
+
     std::string modal_input, palette_query, find_query;
     bool dragging_minimap = false, dragging_editor = false;
     size_t palette_idx = 0, find_idx = 0;
@@ -52,8 +57,7 @@ public:
     uint8_t selected_period = 3;
     std::string runner_output, status_text = "Ready";
 
-    RectF btn_tree{}, btn_map{}, btn_run{}, btn_save{}, btn_stats{}, btn_palette{};
-    RectF btn_new_file{}, btn_new_dir{}, btn_rename{}, btn_delete{};
+    RectF btn_tree{}, btn_map{}, btn_run{}, btn_save{}, btn_stats{}, btn_palette{}, btn_add{};
     RectF sidebar_rect{}, editor_rect{}, minimap_rect{}, tab_rects[8]{}, tab_close_rects[8]{}, period_cards[4]{};
 
     void scan_files(const fs::path& dir = ".", int depth = 0) {
@@ -87,6 +91,7 @@ public:
     }
 
     void start_modal(FileModal mode) {
+        ctx_target = ContextTarget::None;
         file_modal = mode;
         modal_input.clear();
         if (mode == FileModal::Rename && selected_tree_idx < tree.size()) {
@@ -128,6 +133,7 @@ public:
     }
 
     void delete_selected_item() {
+        ctx_target = ContextTarget::None;
         if (selected_tree_idx >= tree.size()) return;
         std::string target = tree[selected_tree_idx].full_path;
         std::error_code ec;
@@ -243,10 +249,10 @@ public:
         else if (p.ends_with(".cpp")) cmd = "g++ -std=c++20 -O2 '" + p + "' -o /tmp/nc_cpp && /tmp/nc_cpp 2>&1";
         else if (p.ends_with(".c")) cmd = "gcc -O2 '" + p + "' -o /tmp/nc_c && /tmp/nc_c 2>&1";
         else if (p.ends_with(".py")) cmd = "python3 '" + p + "' 2>&1";
-        else { runner_output = "No runner for " + p; show_runner = true; return; }
-        runner_output.clear();
-        if (FILE* pipe = popen(cmd.c_str(), "r")) {
-            char buf[256];
+else { runner_output = "No runner for " + p; show_runner = true; return; }
+runner_output.clear();
+if (FILE* pipe = popen(cmd.c_str(), "r")) {
+char buf[256];
 while (fgets(buf, sizeof(buf), pipe)) runner_output += buf;
 pclose(pipe);
 }

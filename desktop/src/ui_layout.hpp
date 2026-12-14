@@ -1,10 +1,12 @@
 #pragma once
+#include "context_menu.hpp"
 #include "minimap.hpp"
 #include "renderer.hpp"
 #include "theme.hpp"
 #include "workspace.hpp"
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 inline std::string fmt_commas(uint64_t v) { char b[64]{}; nc_format_commas(v, b, sizeof(b)); return b; }
 inline std::string fmt_bytes(uint64_t v)  { char b[64]{}; nc_format_bytes(v, b, sizeof(b)); return b; }
@@ -16,26 +18,19 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
     const float tab_h  = std::floor(r.lh() + 12.0f);
     const float path_h = std::floor(r.lh() + 6.0f);
     const float foot_h = std::floor(r.lh() + 8.0f);
-    const float side_w = ws.show_sidebar ? std::floor(r.cw() * 29.0f) : 0.0f;
+    const float side_w = ws.show_sidebar ? std::floor(r.cw() * 28.0f) : 0.0f;
     const float body_h = (float)h - tab_h - foot_h;
 
     if (ws.show_sidebar) {
         ws.sidebar_rect = {0, 0, side_w, (float)h - foot_h};
         r.rect(0, 0, side_w, (float)h - foot_h, BG_SIDEBAR);
         r.rect(side_w - 1.0f, 0, 1.0f, (float)h - foot_h, BORDER);
-        r.text(12.0f, 6.0f, "PROJECT", TEXT_DIM);
+        r.text(14.0f, 6.0f, "EXPLORER", TEXT_DIM);
         r.rect(0, tab_h - 1.0f, side_w, 1.0f, BORDER);
 
-        // Sidebar File Action Triggers (+F, +D, Ren, Del)
-        float bw = std::floor(r.cw() * 3.8f);
-        ws.btn_delete   = {side_w - bw - 4.0f, 0, bw, tab_h};
-        ws.btn_rename   = {ws.btn_delete.x - bw, 0, bw, tab_h};
-        ws.btn_new_dir  = {ws.btn_rename.x - bw, 0, bw, tab_h};
-        ws.btn_new_file = {ws.btn_new_dir.x - bw, 0, bw, tab_h};
-        r.text(ws.btn_new_file.x + 4.0f, 6.0f, "+F", BLUE);
-        r.text(ws.btn_new_dir.x + 4.0f, 6.0f, "+D", CYAN);
-        r.text(ws.btn_rename.x + 2.0f, 6.0f, "Ren", AMBER);
-        r.text(ws.btn_delete.x + 2.0f, 6.0f, "Del", RED);
+        ws.btn_add = {side_w - std::floor(r.cw() * 3.5f), 0, std::floor(r.cw() * 3.5f), tab_h};
+        if (ws.btn_add.contains(ws.mouse_x, ws.mouse_y)) r.rect(ws.btn_add.x, 0, ws.btn_add.w, tab_h, BG_ACTIVE_ROW);
+        r.text(ws.btn_add.x + std::floor(r.cw() * 1.2f), 6.0f, "+", BLUE);
 
         float row_h = r.lh() + 4.0f;
         size_t max_rows = (size_t)((body_h - 10.0f) / row_h);
@@ -43,9 +38,11 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
             size_t idx = ws.tree_scroll + i;
             const auto& item = ws.tree[idx];
             float iy = tab_h + 6.0f + i * row_h;
+            RectF row_box{0, iy - 1.0f, side_w - 1.0f, row_h};
             bool open = !ws.tabs.empty() && ws.current().path == item.full_path;
-            bool sel = (idx == ws.selected_tree_idx);
-            if (open || sel) {
+            bool hovered = row_box.contains(ws.mouse_x, ws.mouse_y);
+
+            if (open || hovered) {
                 r.rect(0, iy - 1.0f, side_w - 1.0f, row_h, open ? BG_ACTIVE_ROW : BG_PANEL);
                 if (open) r.rect(0, iy - 1.0f, 2.0f, row_h, BLUE);
             }
@@ -66,6 +63,7 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
 
     float btn_tw = std::floor(r.cw() * 4.0f);
     ws.btn_tree = {mx, 0, btn_tw, tab_h};
+    if (ws.btn_tree.contains(ws.mouse_x, ws.mouse_y)) r.rect(ws.btn_tree.x, 0, btn_tw, tab_h, BG_ACTIVE_ROW);
     r.text(mx + 10.0f, 6.0f, ws.show_sidebar ? "<<" : ">>", TEXT_DIM);
     r.rect(mx + btn_tw, 0, 1.0f, tab_h, BORDER);
 
@@ -95,7 +93,15 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         tx += tw + 1.0f;
     }
 
-    if (ws.show_stats) r.rect(ws.btn_stats.x, 0, ws.btn_stats.w, tab_h, BG_ACTIVE_ROW);
+    auto hover_fill = [&](RectF b, bool active) {
+        if (active || b.contains(ws.mouse_x, ws.mouse_y)) r.rect(b.x, b.y, b.w, b.h, BG_ACTIVE_ROW);
+    };
+    hover_fill(ws.btn_palette, false);
+    hover_fill(ws.btn_map, false);
+    hover_fill(ws.btn_run, false);
+    hover_fill(ws.btn_save, false);
+    hover_fill(ws.btn_stats, ws.show_stats);
+
     r.text(ws.btn_palette.x + 10.0f, 6.0f, "Open ^P", TEXT_DIM);
     r.text(ws.btn_map.x + 12.0f, 6.0f, "Map", ws.show_minimap ? BLUE : TEXT_DIM);
     r.text(ws.btn_run.x + 12.0f, 6.0f, "Run F5", GREEN);
@@ -185,10 +191,10 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
         if (ws.show_minimap) render_minimap(r, ws, mx + code_w, code_top, map_w, code_h, vis_rows);
 
         if (ws.show_find) {
-            float fw = std::floor(r.cw() * 38.0f), fh = std::floor(r.lh() + 14.0f);
-            float fx = mx + code_w - fw - 14.0f, fy = code_top + 10.0f;
-            r.rect(fx, fy, fw, fh, BG_SIDEBAR); r.border(fx, fy, fw, fh, 1.0f, AMBER);
-            char count_buf[32];
+float fw = std::floor(r.cw() * 38.0f), fh = std::floor(r.lh() + 14.0f);
+float fx = mx + code_w - fw - 14.0f, fy = code_top + 10.0f;
+r.rect(fx, fy, fw, fh, BG_SIDEBAR); r.border(fx, fy, fw, fh, 1.0f, AMBER);
+char count_buf[32];
 std::snprintf(count_buf, sizeof(count_buf), "%zu/%zu", ws.find_matches.empty() ? 0 : ws.find_idx + 1, ws.find_matches.size());
 r.text(fx + 10.0f, fy + 6.0f, "Find: " + ws.find_query + "_", TEXT_MAIN);
 r.text(fx + fw - (float)std::strlen(count_buf) * r.cw() - 10.0f, fy + 6.0f, count_buf, AMBER);
@@ -231,6 +237,7 @@ r.text(px + 14.0f, ry, matches[i].full_path, i == ws.palette_idx ? BLUE : TEXT_D
 }
 }
 }
+render_context_menu(r, ws);
 float fy = (float)h - foot_h;
 r.rect(0, fy, (float)w, foot_h, BG_SIDEBAR); r.rect(0, fy, (float)w, 1.0f, BORDER);
 if (!ws.tabs.empty()) {
