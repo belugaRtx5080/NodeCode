@@ -110,6 +110,9 @@ ws.dragging_editor = true;
 if (ws.show_palette) {
 for (unsigned char ch : std::string(ev.text.text))
 if (ch >= 32 && ch < 127) { ws.palette_query.push_back((char)ch); ws.palette_idx = 0; }
+} else if (ws.show_find) {
+for (unsigned char ch : std::string(ev.text.text))
+if (ch >= 32 && ch < 127) { ws.find_query.push_back((char)ch); ws.find_idx = 0; ws.update_search(false); }
 } else if (!ws.show_stats && !ws.tabs.empty()) {
 ws.delete_selection_if_any();
 auto& tab = ws.current();
@@ -129,17 +132,30 @@ else if (k == SDLK_DOWN && ws.palette_idx + 1 < matches.size()) ws.palette_idx++
 else if (k == SDLK_RETURN && !matches.empty()) { ws.open_file(matches[ws.palette_idx].full_path); ws.show_palette = false; }
 continue;
 }
+if (ws.show_find && !ctrl) {
+if (k == SDLK_ESCAPE) { ws.show_find = false; ws.find_matches.clear(); continue; }
+if (k == SDLK_BACKSPACE) {
+if (!ws.find_query.empty()) ws.find_query.pop_back();
+ws.find_idx = 0; ws.update_search(false); continue;
+}
+if (k == SDLK_RETURN) { ws.update_search(true); continue; }
+}
 if (ctrl && k == SDLK_Q) running = false;
 else if (ctrl && k == SDLK_P) { ws.show_palette = !ws.show_palette; ws.palette_query.clear(); ws.palette_idx = 0; }
+else if (ctrl && k == SDLK_F) { ws.show_find = !ws.show_find; ws.find_query.clear(); ws.find_matches.clear(); }
 else if (ctrl && k == SDLK_S) ws.save_current();
 else if (ctrl && k == SDLK_T) ws.show_stats = !ws.show_stats;
 else if (ctrl && k == SDLK_E) ws.show_sidebar = !ws.show_sidebar;
 else if (ctrl && k == SDLK_M) ws.show_minimap = !ws.show_minimap;
 else if (k == SDLK_F5) ws.run_current();
-else if (k == SDLK_ESCAPE) { ws.show_runner = false; ws.show_stats = false; if (!ws.tabs.empty()) ws.current().clear_sel(); }
+else if (k == SDLK_ESCAPE) { ws.show_runner = false; ws.show_stats = false; ws.show_find = false; if (!ws.tabs.empty()) ws.current().clear_sel(); }
 else if (!ws.show_stats && !ws.tabs.empty()) {
 auto& tab = ws.current();
-if (ctrl && k == SDLK_A) {
+if (ctrl && k == SDLK_Z) {
+if (nc_undo(tab.session, tab.row, tab.col, &tab.row, &tab.col)) { tab.clear_sel(); tab.dirty = true; }
+} else if (ctrl && k == SDLK_Y) {
+if (nc_redo(tab.session, tab.row, tab.col, &tab.row, &tab.col)) { tab.clear_sel(); tab.dirty = true; }
+} else if (ctrl && k == SDLK_A) {
 uint64_t total = nc_total_lines(tab.session);
 if (total > 0) {
 char buf[4096]{};
@@ -155,7 +171,7 @@ size_t n = nc_extract_range(tab.session, tab.sel_row, tab.sel_col, tab.row, tab.
 clip.resize(n);
 SDL_SetClipboardText(clip.c_str());
 if (k == SDLK_X) ws.delete_selection_if_any();
-ws.status_text = (k == SDLK_X) ? "Cut to clipboard" : "Copied to clipboard";
+ws.status_text = (k == SDLK_X) ? "Cut" : "Copied";
 }
 } else if (ctrl && k == SDLK_V) {
 if (char clip = SDL_GetClipboardText()) {

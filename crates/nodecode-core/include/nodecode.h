@@ -14,6 +14,12 @@ typedef struct {
     uint64_t saves;
 } NcPeriodSummary;
 
+typedef struct {
+    size_t row;
+    size_t col;
+    size_t len;
+} NcSearchMatch;
+
 NcSession* nc_session_new(const char* path);
 void nc_session_free(NcSession* session);
 
@@ -26,6 +32,9 @@ void nc_backspace(NcSession* session, size_t row, size_t col, size_t* out_row, s
 size_t nc_extract_range(const NcSession* session, size_t r1, size_t c1, size_t r2, size_t c2, char* out_buf, size_t max_len);
 void nc_delete_range(NcSession* session, size_t r1, size_t c1, size_t r2, size_t c2, size_t* out_row, size_t* out_col);
 void nc_insert_text(NcSession* session, size_t row, size_t col, const char* text, size_t* out_row, size_t* out_col);
+int nc_undo(NcSession* session, size_t cur_row, size_t cur_col, size_t* out_row, size_t* out_col);
+int nc_redo(NcSession* session, size_t cur_row, size_t cur_col, size_t* out_row, size_t* out_col);
+size_t nc_find_all(const NcSession* session, const char* query, NcSearchMatch* out_matches, size_t max_matches);
 int nc_save(NcSession* session);
 
 size_t nc_highlight_line(const NcSession* session, size_t row, uint8_t* out_kinds, size_t max_len);

@@ -5,7 +5,7 @@ All notable changes to **NodeCode** are documented in this file.
 ## [Unreleased] — Roadmap to v1.0.0
 
 ### v0.2.0 — Selection & Clipboard
-- [ ] Mouse drag & `Shift + Arrow` text selection in GPU editor
+- [X] Mouse drag & `Shift + Arrow` text selection in GPU editor
 - [ ] System clipboard integration (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+A`) via SDL3
 
 ### v0.3.0 — Undo/Redo & In-File Search

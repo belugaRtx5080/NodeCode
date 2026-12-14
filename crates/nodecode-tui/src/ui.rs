@@ -57,7 +57,7 @@ pub fn render_top_bar(f: &mut Frame, app: &mut App, area: Rect) {
         .unwrap_or("[untitled]");
 
     let info = format!(
-        " NODECODE v0.2.0 │ {} │ {} lines ({}) ",
+        " NODECODE v0.3.0 │ {} │ {} lines ({}) ",
         file_label,
         format_commas(app.buffer.total_lines()),
         format_bytes(app.buffer.total_bytes())

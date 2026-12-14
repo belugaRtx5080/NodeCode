@@ -83,7 +83,7 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
     }
 
     if (ws.show_stats) r.rect(ws.btn_stats.x, 0, ws.btn_stats.w, tab_h, BG_ACTIVE_ROW);
-    r.text(ws.btn_palette.x + 10.0f, 6.0f, "Find ^P", TEXT_DIM);
+    r.text(ws.btn_palette.x + 10.0f, 6.0f, "Open ^P", TEXT_DIM);
     r.text(ws.btn_map.x + 12.0f, 6.0f, "Map", ws.show_minimap ? BLUE : TEXT_DIM);
     r.text(ws.btn_run.x + 12.0f, 6.0f, "Run F5", GREEN);
     r.text(ws.btn_save.x + 14.0f, 6.0f, "Save", AMBER);
@@ -156,7 +156,12 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
             nc_highlight_line(tab.session, r_idx, kind_buf, sizeof(kind_buf));
             float code_x = std::floor(mx + gutter_w + 16.0f);
 
-            // Render selection highlight rectangle on this row
+            for (const auto& m : ws.find_matches) {
+                if (m.row == r_idx) {
+                    r.rect(code_x + (float)m.col * r.cw(), ry, (float)m.len * r.cw(), r.lh(), BG_MATCH);
+                }
+            }
+
             if (tab.has_sel && r_idx >= sel_start.first && r_idx <= sel_end.first) {
                 size_t c_from = (r_idx == sel_start.first) ? sel_start.second : 0;
                 size_t c_to   = (r_idx == sel_end.first) ? sel_end.second : (len + 1);
@@ -175,6 +180,20 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
 
         if (ws.show_minimap) render_minimap(r, ws, mx + code_w, code_top, map_w, code_h, vis_rows);
 
+        if (ws.show_find) {
+            float fw = std::floor(r.cw() * 38.0f);
+            float fh = std::floor(r.lh() + 14.0f);
+            float fx = mx + code_w - fw - 14.0f;
+            float fy = code_top + 10.0f;
+            r.rect(fx, fy, fw, fh, BG_SIDEBAR);
+            r.border(fx, fy, fw, fh, 1.0f, AMBER);
+            char count_buf[32];
+            std::snprintf(count_buf, sizeof(count_buf), "%zu/%zu",
+                          ws.find_matches.empty() ? 0 : ws.find_idx + 1, ws.find_matches.size());
+            r.text(fx + 10.0f, fy + 6.0f, "Find: " + ws.find_query + "_", TEXT_MAIN);
+            r.text(fx + fw - (float)std::strlen(count_buf) * r.cw() - 10.0f, fy + 6.0f, count_buf, AMBER);
+        }
+
         if (ws.show_runner) {
             float ry = code_top + code_h;
             r.rect(mx, ry, mw, runner_h, BG_SIDEBAR);
@@ -183,25 +202,24 @@ inline void render_zed_ui(GpuRenderer& r, Workspace& ws, int w, int h) {
             size_t pos = 0, ln = 0;
             while (pos < ws.runner_output.size() && ln < 6) {
                 size_t nl = ws.runner_output.find('\n', pos);
-                std::string sub = ws.runner_output.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
-                r.text(mx + 14.0f, ry + 10.0f + (ln + 1) * r.lh(), sub, TEXT_MAIN);
-                if (nl == std::string::npos) break;
-                pos = nl + 1; ln++;
-            }
-        }
-    }
-
-    if (ws.show_palette) {
-        float pw = std::floor(std::min(680.0f, (float)w * 0.55f));
-        float px = std::floor(((float)w - pw) * 0.5f);
-        float py = tab_h + 16.0f;
-        auto matches = ws.filtered_files();
-        size_t show_n = std::min<size_t>(8, matches.size());
-        float ph = std::floor((show_n + 2) * (r.lh() + 6.0f));
-        r.rect(px, py, pw, ph, BG_SIDEBAR);
-        r.border(px, py, pw, ph, 1.0f, BLUE);
-        r.text(px + 14.0f, py + 8.0f, "> " + ws.palette_query + "_", TEXT_MAIN);
-        r.rect(px, py + r.lh() + 12.0f, pw, 1.0f, BORDER);
+std::string sub = ws.runner_output.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+r.text(mx + 14.0f, ry + 10.0f + (ln + 1) * r.lh(), sub, TEXT_MAIN);
+if (nl == std::string::npos) break;
+pos = nl + 1; ln++;
+}
+}
+}
+if (ws.show_palette) {
+float pw = std::floor(std::min(680.0f, (float)w * 0.55f));
+float px = std::floor(((float)w - pw) * 0.5f);
+float py = tab_h + 16.0f;
+auto matches = ws.filtered_files();
+size_t show_n = std::min<size_t>(8, matches.size());
+float ph = std::floor((show_n + 2) * (r.lh() + 6.0f));
+r.rect(px, py, pw, ph, BG_SIDEBAR);
+r.border(px, py, pw, ph, 1.0f, BLUE);
+r.text(px + 14.0f, py + 8.0f, "> " + ws.palette_query + "_", TEXT_MAIN);
+r.rect(px, py + r.lh() + 12.0f, pw, 1.0f, BORDER);
 for (size_t i = 0; i < show_n; ++i) {
 float ry = py + r.lh() + 18.0f + i * (r.lh() + 4.0f);
 if (i == ws.palette_idx) r.rect(px + 1.0f, ry - 2.0f, pw - 2.0f, r.lh() + 4.0f, BG_ACTIVE_ROW);

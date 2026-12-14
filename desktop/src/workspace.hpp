@@ -39,10 +39,12 @@ public:
     std::set<std::string> collapsed_dirs;
     std::vector<TabEntry> tabs;
     size_t active_tab = 0, tree_scroll = 0;
-    bool show_sidebar = true, show_minimap = true, show_stats = false, show_runner = false, show_palette = false;
+    bool show_sidebar = true, show_minimap = true, show_stats = false, show_runner = false;
+    bool show_palette = false, show_find = false;
     bool dragging_minimap = false, dragging_editor = false;
-    std::string palette_query;
-    size_t palette_idx = 0;
+    std::string palette_query, find_query;
+    size_t palette_idx = 0, find_idx = 0;
+    std::vector<NcSearchMatch> find_matches;
     uint8_t selected_period = 3;
     std::string runner_output, status_text = "Ready";
 
@@ -85,6 +87,7 @@ public:
         tabs.push_back({fs::path(path).filename().string(), path, nc_session_new(path.c_str()), 0, 0, 0, 0, 0, false, 0.0f, false});
         active_tab = tabs.size() - 1;
         show_stats = false;
+        find_matches.clear();
         status_text = path;
     }
 
@@ -96,6 +99,20 @@ public:
     }
 
     TabEntry& current() { return tabs[active_tab]; }
+
+    void update_search(bool jump_next = false) {
+        find_matches.clear();
+        if (tabs.empty() || find_query.empty()) return;
+        NcSearchMatch buf[1024];
+        size_t n = nc_find_all(current().session, find_query.c_str(), buf, 1024);
+        find_matches.assign(buf, buf + n);
+        if (find_matches.empty()) return;
+        if (jump_next) find_idx = (find_idx + 1) % find_matches.size();
+        else if (find_idx >= find_matches.size()) find_idx = 0;
+        current().row = find_matches[find_idx].row;
+        current().col = find_matches[find_idx].col;
+        current().clear_sel();
+    }
 
     void delete_selection_if_any() {
         if (tabs.empty()) return;

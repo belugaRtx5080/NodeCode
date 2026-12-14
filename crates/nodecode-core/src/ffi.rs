@@ -260,3 +260,64 @@ let (r, c) = unsafe { (*session).buffer.insert_text(row, col, s) };
 if !out_row.is_null() { unsafe { *out_row = r; } }
 if !out_col.is_null() { unsafe { *out_col = c; } }
 }
+
+#[repr(C)]
+pub struct NcSearchMatch {
+    pub row: usize,
+    pub col: usize,
+    pub len: usize,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nc_undo(
+    session: *mut NcSession,
+    cur_row: usize,
+    cur_col: usize,
+    out_row: *mut usize,
+    out_col: *mut usize,
+) -> c_int {
+    if session.is_null() { return 0; }
+    if let Some((r, c)) = unsafe { (*session).buffer.undo(cur_row, cur_col) } {
+        if !out_row.is_null() { unsafe { *out_row = r; } }
+        if !out_col.is_null() { unsafe { *out_col = c; } }
+        return 1;
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nc_redo(
+    session: *mut NcSession,
+    cur_row: usize,
+    cur_col: usize,
+    out_row: *mut usize,
+    out_col: *mut usize,
+) -> c_int {
+    if session.is_null() { return 0; }
+    if let Some((r, c)) = unsafe { (*session).buffer.redo(cur_row, cur_col) } {
+        if !out_row.is_null() { unsafe { *out_row = r; } }
+        if !out_col.is_null() { unsafe { *out_col = c; } }
+        return 1;
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nc_find_all(
+    session: *const NcSession,
+    query: *const c_char,
+    out_matches: *mut NcSearchMatch,
+    max_matches: usize,
+) -> usize {
+    if session.is_null() || query.is_null() || out_matches.is_null() || max_matches == 0 {
+        return 0;
+    }
+    let Ok(q) = unsafe { CStr::from_ptr(query) }.to_str() else { return 0; };
+    let matches = crate::search::find_all(unsafe { &(*session).buffer.lines }, q);
+    let count = matches.len().min(max_matches);
+    let out = unsafe { slice::from_raw_parts_mut(out_matches, count) };
+    for (i, m) in matches.into_iter().take(count).enumerate() {
+        out[i] = NcSearchMatch { row: m.row, col: m.col, len: m.len };
+    }
+    count
+}
