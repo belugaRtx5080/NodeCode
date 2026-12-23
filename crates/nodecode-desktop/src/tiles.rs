@@ -83,7 +83,6 @@ pub fn draw_file_tile(
     node_rect: Rect,
     sw: f32,
     sh: f32,
-    zoom: f32,
     node: &FileNode,
     lang_name: &str,
     selected: bool,
@@ -132,37 +131,48 @@ pub fn draw_file_tile(
             accent,
         );
     }
-    let show_title = sw > 44.0 && sh > 14.0;
-    let title_h = if show_title {
-        (zoom * 3.2).clamp(10.0, 16.0).min(sh * 0.5)
-    } else {
-        0.0
-    };
-    if show_title {
-        let title_rect = Rect::from_min_size(target_rect.min, Vec2::new(sw, title_h));
+    let header_h = if sh > 22.0 { 16.0 } else { 0.0 };
+    if header_h > 0.0 {
+        let header_rect = Rect::from_min_size(target_rect.min, Vec2::new(sw, header_h));
         painter.rect_filled(
-            title_rect,
+            header_rect,
             0.0,
-            Color32::from_rgba_unmultiplied(0x0E, 0x0F, 0x12, 185),
+            Color32::from_rgba_unmultiplied(0x0E, 0x0F, 0x12, 210),
         );
-        let title = format!("{}  ({})", node.name_str(), fmt_u64_spaced(node.code_lines));
-        let clip = title_rect.intersect(painter.clip_rect());
-        painter.with_clip_rect(clip).text(
-            Pos2::new(target_rect.min.x + 5.0, target_rect.min.y + 1.0),
-            Align2::LEFT_TOP,
-            title,
-            FontId::monospace(9.5),
-            TEXT_ACTIVE,
+        painter.line_segment(
+            [header_rect.left_bottom(), header_rect.right_bottom()],
+            Stroke::new(1.0_f32, BORDER),
         );
+        if sw > 52.0 {
+            let title = format!("{}  ({})", node.name_str(), fmt_u64_spaced(node.code_lines));
+            let clip = header_rect.intersect(painter.clip_rect());
+            painter.with_clip_rect(clip).text(
+                Pos2::new(target_rect.min.x + 5.0, target_rect.min.y + header_h * 0.5),
+                Align2::LEFT_CENTER,
+                title,
+                FontId::monospace(9.5),
+                TEXT_ACTIVE,
+            );
+        }
     }
-    let pad_left = if sw > 6.0 { 3.0 } else { 1.0 };
-    let content_left = target_rect.min.x + pad_left;
-    let content_top = target_rect.min.y + title_h;
-    let content_rect = Rect::from_min_max(
-        Pos2::new(content_left, content_top),
-        Pos2::new(target_rect.max.x - 1.0, target_rect.max.y - 1.0),
-    );
-    if content_rect.width() > 0.5 && content_rect.height() > 0.5 {
-        draw_code_rect(painter, content_rect, node, code_lines, stats);
+    let inner_h = sh - header_h - 4.0;
+    if inner_h > 0.5 && sw > 4.0 {
+        let content_left = target_rect.min.x + 3.0;
+        let content_top = target_rect.min.y + header_h + 2.0;
+        let content_rect = Rect::from_min_size(
+            Pos2::new(content_left, content_top),
+            Vec2::new((sw - 4.0).max(0.5), inner_h),
+        );
+        let total_lines = node.total_lines.max(1) as f32;
+        let line_h = inner_h / total_lines;
+        draw_code_rect(
+            painter,
+            target_rect,
+            content_rect,
+            node,
+            code_lines,
+            line_h,
+            stats,
+        );
     }
 }

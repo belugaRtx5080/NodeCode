@@ -1,7 +1,7 @@
 use crate::ffi::FileNode;
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, Vec2};
 
-pub const STRIP_LINE_THRESHOLD: f32 = 6.0;
+pub const STRIP_LINE_THRESHOLD: f32 = 7.0;
 pub const FONT_CHAR_RATIO: f32 = 0.60;
 
 #[derive(Default, Clone, Copy)]
@@ -84,10 +84,10 @@ fn draw_strips(
     content: Rect,
     lines: &[String],
     line_h: f32,
-    char_w: f32,
+    cols: f32,
     stats: &mut DrawStats,
 ) {
-    if lines.is_empty() {
+    if lines.is_empty() || content.width() <= 0.5 {
         return;
     }
     let clip = painter.clip_rect().intersect(content);
@@ -95,12 +95,14 @@ fn draw_strips(
         return;
     }
     let clipped = painter.with_clip_rect(clip);
+    let max_cols = cols.max(1.0);
+    let char_w = content.width() / max_cols;
     let row_step = if line_h < 1.0 {
         (1.0 / line_h.max(0.001)).ceil() as usize
     } else {
         1
-    };
-    let row_step = row_step.max(1);
+    }
+    .max(1);
     let bar_h = line_h.clamp(1.0, 2.0);
     let mut i = 0usize;
     while i < lines.len() {
@@ -112,8 +114,8 @@ fn draw_strips(
                 break;
             }
             let indent = indent_cols(line);
-            let x0 = (content.min.x + indent as f32 * char_w).max(content.min.x);
-            let x1 = (content.min.x + total_cols as f32 * char_w).min(content.max.x);
+            let x0 = (content.min.x + indent as f32 * char_w).clamp(content.min.x, content.max.x);
+            let x1 = (content.min.x + total_cols as f32 * char_w).clamp(content.min.x, content.max.x);
             if x1 > x0 + 0.05 {
                 let h = bar_h.min((content.max.y - y).max(0.5));
                 clipped.rect_filled(
@@ -130,76 +132,82 @@ fn draw_strips(
 
 fn draw_text(
     painter: &Painter,
+    target_rect: Rect,
     content: Rect,
     lines: &[String],
     rows: f32,
-    cols: f32,
     line_h: f32,
     stats: &mut DrawStats,
 ) {
-    if lines.is_empty() {
+    if lines.is_empty() || content.width() <= 0.5 {
         return;
     }
-    let clip = painter.clip_rect().intersect(content);
+    let clip = painter
+        .clip_rect()
+        .intersect(target_rect)
+        .intersect(content);
     if !clip.is_positive() {
         return;
     }
     let clipped = painter.with_clip_rect(clip);
-    let digits = (rows.max(1.0).ceil() as u64).to_string().len() as f32;
-    let gutter_cols = digits + 1.4;
-    let char_w = content.width() / (cols + gutter_cols).max(1.0);
-    let gutter_w = gutter_cols * char_w;
-    let font_size = (line_h * 0.78).min(char_w / FONT_CHAR_RATIO).max(1.0);
+    let gutter_w = 36.0_f32;
+    let font_size = (line_h * 0.82).clamp(7.0, 18.0);
+    let char_w = font_size * FONT_CHAR_RATIO;
     let font = FontId::monospace(font_size);
-    let num_font = FontId::monospace((font_size * 0.86).max(1.0));
+    let num_font = FontId::monospace((font_size * 0.86).max(7.0));
     let text_x = content.min.x + gutter_w;
-    let num_x = content.min.x + gutter_w - char_w * 0.45;
-    let max_chars = (((content.max.x - text_x) / char_w.max(0.001)).floor() as usize).max(1);
+    let num_x = content.min.x + gutter_w - 4.0;
+    let max_chars = (((content.max.x - text_x).max(0.0) / char_w.max(0.1)).floor() as usize)
+        .max(0);
+    let digits = (rows.max(1.0).ceil() as u64).to_string().len();
     for (i, line) in lines.iter().enumerate() {
         let y = content.min.y + i as f32 * line_h;
         if y >= content.max.y {
             break;
         }
         let center_y = y + line_h * 0.5;
+        let label = format!("{:>width$}", i + 1, width = digits);
         clipped.text(
             Pos2::new(num_x, center_y),
             Align2::RIGHT_CENTER,
-            format!("{}", i + 1),
+            label,
             num_font.clone(),
             Color32::from_rgb(0x52, 0x57, 0x66),
         );
-        let visible: String = line.chars().take(max_chars).collect();
-        if !visible.trim().is_empty() {
-            clipped.text(
-                Pos2::new(text_x, center_y),
-                Align2::LEFT_CENTER,
-                visible,
-                font.clone(),
-                syntax_color(line),
-            );
-            stats.text_lines += 1;
+        if max_chars > 0 {
+            let visible: String = line.chars().take(max_chars).collect();
+            if !visible.trim().is_empty() {
+                clipped.text(
+                    Pos2::new(text_x, center_y),
+                    Align2::LEFT_CENTER,
+                    visible,
+                    font.clone(),
+                    syntax_color(line),
+                );
+                stats.text_lines += 1;
+            }
         }
     }
 }
 
 pub fn draw_code_rect(
     painter: &Painter,
+    target_rect: Rect,
     content: Rect,
     node: &FileNode,
     lines: &[String],
+    line_h: f32,
     stats: &mut DrawStats,
 ) {
-    if content.width() <= 0.5 || content.height() <= 0.5 {
+    if content.width() <= 0.5 || content.height() <= 0.5 || line_h <= 0.0 {
         return;
     }
     let rows = rows_for(node, lines) as f32;
     let cols = cols_for(node, lines) as f32;
-    let line_h = content.height() / rows.max(1.0);
     if line_h < STRIP_LINE_THRESHOLD {
-        let char_w = content.width() / cols.max(1.0);
-        draw_strips(painter, content, lines, line_h, char_w, stats);
+        draw_strips(painter, content, lines, line_h, cols, stats);
     } else {
-        draw_text(painter, content, lines, rows, cols, line_h, stats);
+        draw_text(painter, target_rect, content, lines, rows, line_h, stats);
     }
 }
 

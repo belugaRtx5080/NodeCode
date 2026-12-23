@@ -265,7 +265,6 @@ pub fn draw_code_canvas(
                 node_rect,
                 sw,
                 sh,
-                zoom,
                 node,
                 &lang_name,
                 selected,

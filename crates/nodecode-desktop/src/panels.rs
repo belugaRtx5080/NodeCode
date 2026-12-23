@@ -1,18 +1,12 @@
-use crate::palette::lang_signature_color;
 use crate::canvas::ViewportState;
 use crate::ffi::{fmt_mb_spaced, fmt_ms_spaced, fmt_u64_spaced, ProjectIndex};
+use crate::palette::lang_signature_color;
 use crate::profiler::{fmt_size_spaced, ProfilerState};
-use crate::theme::{BG_CONTROL, BORDER, TEXT_ACTIVE, TEXT_MUTED};
+use crate::theme::{subtle_button, BG_CONTROL, BORDER, TEXT_ACTIVE, TEXT_MUTED};
 use egui::{Color32, RichText, ScrollArea, Stroke, Ui, Vec2};
 
-pub struct ProjectEntry {
-    pub name: String,
-    pub path: String,
-}
-
 pub struct UiPanelsState {
-    pub projects: Vec<ProjectEntry>,
-    pub active_project_idx: usize,
+    pub active_path: String,
     pub new_path_input: String,
     pub show_profiler: bool,
     pub show_startup_details: bool,
@@ -24,16 +18,8 @@ impl Default for UiPanelsState {
         let cwd = std::env::current_dir()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|_| ".".to_string());
-        let name = std::path::Path::new(&cwd)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "root".to_string());
         Self {
-            projects: vec![ProjectEntry {
-                name,
-                path: cwd.clone(),
-            }],
-            active_project_idx: 0,
+            active_path: cwd.clone(),
             new_path_input: cwd,
             show_profiler: true,
             show_startup_details: false,
@@ -42,54 +28,32 @@ impl Default for UiPanelsState {
     }
 }
 
-pub fn draw_left_project_manager(
+pub fn draw_left_file_navigator(
     ui: &mut Ui,
     index: &ProjectIndex,
     panel_state: &mut UiPanelsState,
     viewport: &mut ViewportState,
     pending_scan_path: &mut Option<String>,
 ) {
-    ui.label(
-        RichText::new("PROJECTS")
-            .monospace()
-            .strong()
-            .color(TEXT_ACTIVE),
-    );
-    ui.add_space(4.0);
     ui.horizontal(|ui| {
+        let button_w = 76.0;
+        let input_w = (ui.available_width() - button_w - 6.0).max(48.0);
         ui.add(
             egui::TextEdit::singleline(&mut panel_state.new_path_input)
-                .desired_width(145.0)
+                .desired_width(input_w)
                 .font(egui::TextStyle::Monospace),
         );
-        if ui.button("[ ADD ]").clicked() {
+        if subtle_button(ui, "[ Open ]", false).clicked() {
             let trimmed = panel_state.new_path_input.trim().to_string();
             if !trimmed.is_empty() && std::path::Path::new(&trimmed).exists() {
-                let name = std::path::Path::new(&trimmed)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| trimmed.clone());
-                panel_state.projects.push(ProjectEntry {
-                    name,
-                    path: trimmed.clone(),
-                });
-                panel_state.active_project_idx = panel_state.projects.len() - 1;
+                panel_state.new_path_input = trimmed.clone();
                 *pending_scan_path = Some(trimmed);
             }
         }
     });
     ui.add_space(6.0);
-    for (i, proj) in panel_state.projects.iter().enumerate() {
-        let selected = i == panel_state.active_project_idx;
-        let color = if selected { TEXT_ACTIVE } else { TEXT_MUTED };
-        let label = format!("{}  [{}]", proj.name, proj.path);
-        let text = RichText::new(label).monospace().size(11.0).color(color);
-        if ui.selectable_label(selected, text).clicked() {
-            panel_state.active_project_idx = i;
-            *pending_scan_path = Some(proj.path.clone());
-        }
-    }
     ui.separator();
+    ui.add_space(4.0);
     ui.label(
         RichText::new("DIRECTORY TREE")
             .monospace()
@@ -100,7 +64,9 @@ pub fn draw_left_project_manager(
     let nodes = index.nodes_slice();
     ScrollArea::vertical()
         .id_salt("dir_tree_scroll")
+        .auto_shrink([false, false])
         .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
             for (idx, node) in nodes.iter().enumerate() {
                 if !node.is_dir {
                     continue;
@@ -124,6 +90,22 @@ pub fn draw_right_metrics_panel(
     viewport: &ViewportState,
     profiler: &ProfilerState,
 ) {
+    ScrollArea::vertical()
+        .id_salt("right_metrics_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            draw_metrics_contents(ui, index, panel_state, viewport, profiler);
+        });
+}
+
+fn draw_metrics_contents(
+    ui: &mut Ui,
+    index: &ProjectIndex,
+    panel_state: &UiPanelsState,
+    viewport: &ViewportState,
+    profiler: &ProfilerState,
+) {
     ui.label(
         RichText::new("CODE METRICS")
             .monospace()
@@ -144,10 +126,26 @@ pub fn draw_right_metrics_panel(
         .show(ui, |ui| {
             let rows: [(&str, String); 5] = [
                 ("Total Size", fmt_mb_spaced(index.total_bytes)),
-                ("Files / Dirs", format!("{} / {}", fmt_u64_spaced(index.total_files), fmt_u64_spaced(index.total_dirs))),
-                ("Pure Code", format!("{} ({:.1}%)", fmt_u64_spaced(index.total_code_lines), code_pct)),
-                ("Comments", format!("{} ({:.1}%)", fmt_u64_spaced(index.total_comment_lines), comm_pct)),
-                ("Blank Lines", format!("{} ({:.1}%)", fmt_u64_spaced(index.total_blank_lines), blank_pct)),
+                (
+                    "Files / Dirs",
+                    format!(
+                        "{} / {}",
+                        fmt_u64_spaced(index.total_files),
+                        fmt_u64_spaced(index.total_dirs)
+                    ),
+                ),
+                (
+                    "Pure Code",
+                    format!("{} ({:.1}%)", fmt_u64_spaced(index.total_code_lines), code_pct),
+                ),
+                (
+                    "Comments",
+                    format!("{} ({:.1}%)", fmt_u64_spaced(index.total_comment_lines), comm_pct),
+                ),
+                (
+                    "Blank Lines",
+                    format!("{} ({:.1}%)", fmt_u64_spaced(index.total_blank_lines), blank_pct),
+                ),
             ];
             for (label, value) in rows {
                 ui.label(RichText::new(label).monospace().color(TEXT_MUTED));
@@ -258,12 +256,20 @@ pub fn draw_right_metrics_panel(
                     ("Visible Elements", fmt_u64_spaced(viewport.visible_elements as u64)),
                     (
                         "Code Strips / Glyphs",
-                        format!("{} / {}", fmt_u64_spaced(viewport.code_strips as u64), fmt_u64_spaced(viewport.text_lines as u64)),
+                        format!(
+                            "{} / {}",
+                            fmt_u64_spaced(viewport.code_strips as u64),
+                            fmt_u64_spaced(viewport.text_lines as u64)
+                        ),
                     ),
                     ("Cached Buffers", fmt_u64_spaced(viewport.file_cache.len() as u64)),
                     (
                         "GPU Textures / Atlases",
-                        format!("{} / {}", fmt_u64_spaced(profiler.gpu_textures as u64), fmt_u64_spaced(profiler.glyph_atlases as u64)),
+                        format!(
+                            "{} / {}",
+                            fmt_u64_spaced(profiler.gpu_textures as u64),
+                            fmt_u64_spaced(profiler.glyph_atlases as u64)
+                        ),
                     ),
                     ("Process RSS", fmt_size_spaced(profiler.rss_bytes)),
                     ("CPU Frame Time", fmt_ms_spaced(panel_state.cpu_frame_ms)),
