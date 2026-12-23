@@ -6,7 +6,7 @@ CORE_SRC = core/src/format.c core/src/scanner.c core/src/treemap.c
 CORE_OBJ = build/format.o build/scanner.o build/treemap.o
 CORE_LIB = build/libnodecode.a
 
-all: desktop
+all: core desktop cli
 
 core: $(CORE_LIB)
 
@@ -21,5 +21,9 @@ desktop: $(CORE_LIB)
 	cargo build --release --manifest-path crates/nodecode-desktop/Cargo.toml
 	cp crates/nodecode-desktop/target/release/nodecode ./nodecode
 
+cli: $(CORE_LIB)
+	cargo build --release --manifest-path crates/nodecode-cli/Cargo.toml
+	cp crates/nodecode-cli/target/release/nodecode-cli ./nodecode-cli
+
 clean:
-	rm -rf build target crates/nodecode-desktop/target nodecode
+	rm -rf build target crates/nodecode-desktop/target crates/nodecode-cli/target nodecode nodecode-cli
