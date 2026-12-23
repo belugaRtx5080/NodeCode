@@ -6,5 +6,5 @@ target/
 *.swp
 .DS_Store
 .cache/
-nodecode
-nodecode-cli
+/nodecode
+/nodecode-cli
