@@ -1,7 +1,7 @@
 use crate::canvas::{cached_lines, ViewportState};
 use crate::colormode::node_depth;
 use crate::ffi::{FileNode, LangStats};
-use crate::lod::DrawStats;
+use crate::lod::{draw_placeholder, DrawStats, MIN_VISIBLE_PX};
 use crate::navigation::in_focus_subtree;
 use crate::tiles::{draw_directory_tile, draw_file_tile};
 use egui::{Painter, Pos2, Rect, Vec2};
@@ -33,13 +33,19 @@ pub fn draw_scene_2d(
         }
         let sw = node.w * zoom;
         let sh = node.h * zoom;
-        if sw < 1.2 || sh < 1.2 {
+        if sw <= 0.0 || sh <= 0.0 {
             continue;
         }
         let sx = rect.min.x + pan.x + node.x * zoom;
         let sy = rect.min.y + pan.y + node.y * zoom;
         let node_rect = Rect::from_min_size(Pos2::new(sx, sy), Vec2::new(sw, sh));
         if !rect.intersects(node_rect) {
+            continue;
+        }
+        if sw < MIN_VISIBLE_PX || sh < MIN_VISIBLE_PX {
+            let selected = state.selected_node == Some(idx);
+            draw_placeholder(painter, node_rect, selected);
+            count += 1;
             continue;
         }
         let is_hovered = hover_pos.map(|hp| node_rect.contains(hp)).unwrap_or(false);
@@ -97,6 +103,7 @@ pub fn draw_scene_2d(
             node_rect,
             sw,
             sh,
+            zoom,
             node,
             &lang_name,
             selected,

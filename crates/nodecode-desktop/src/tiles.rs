@@ -1,6 +1,6 @@
 use crate::colormode::{dir_tile_palette, file_tile_palette, ColorMode};
 use crate::ffi::{fmt_mb_spaced, fmt_u64_spaced, FileNode};
-use crate::lod::{draw_code_rect, DrawStats};
+use crate::lod::{draw_code_rect, draw_placeholder, DrawStats, MIN_VISIBLE_PX};
 use crate::theme::{BORDER, TEXT_ACTIVE};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
@@ -55,6 +55,7 @@ pub fn draw_file_tile(
     node_rect: Rect,
     sw: f32,
     sh: f32,
+    zoom: f32,
     node: &FileNode,
     lang_name: &str,
     selected: bool,
@@ -84,6 +85,10 @@ pub fn draw_file_tile(
         Stroke::new(1.0_f32, stroke_col),
         StrokeKind::Inside,
     );
+    if sw < MIN_VISIBLE_PX || sh < MIN_VISIBLE_PX {
+        draw_placeholder(painter, target_rect, selected);
+        return;
+    }
     if sw > 12.0 && sh > 12.0 && sw < 260.0 {
         let hatch_color = Color32::from_rgba_unmultiplied(255, 255, 255, 9);
         let clip = target_rect.shrink(1.0).intersect(painter.clip_rect());
@@ -100,7 +105,7 @@ pub fn draw_file_tile(
             d += 7.0;
         }
     }
-    let accent_w = 2.0_f32.min(sw);
+    let accent_w = (2.0_f32 * zoom).clamp(1.0, 4.0).min(sw);
     if accent_w > 0.0 {
         painter.rect_filled(
             Rect::from_min_size(target_rect.min, Vec2::new(accent_w, target_rect.height())),
@@ -108,7 +113,8 @@ pub fn draw_file_tile(
             accent,
         );
     }
-    let header_h = if sh > 22.0 { 16.0 } else { 0.0 };
+    let header_world_h = if node.h > 18.0 { 12.0 } else { 0.0 };
+    let header_h = header_world_h * zoom;
     if header_h > 0.0 {
         let header_rect = Rect::from_min_size(target_rect.min, Vec2::new(sw, header_h));
         painter.rect_filled(
@@ -123,33 +129,36 @@ pub fn draw_file_tile(
         if sw > 52.0 {
             let title = format!("{}  ({})", node.name_str(), fmt_u64_spaced(node.code_lines));
             let clip = header_rect.intersect(painter.clip_rect());
+            let title_size = (7.5 * zoom).clamp(7.0, 11.5);
             painter.with_clip_rect(clip).text(
                 Pos2::new(target_rect.min.x + 5.0, target_rect.min.y + header_h * 0.5),
                 Align2::LEFT_CENTER,
                 title,
-                FontId::monospace(9.5),
+                FontId::monospace(title_size),
                 TEXT_ACTIVE,
             );
         }
     }
-    let inner_h = sh - header_h - 4.0;
-    if inner_h > 0.5 && sw > 4.0 {
-        let content_left = target_rect.min.x + 3.0;
-        let content_top = target_rect.min.y + header_h + 2.0;
-        let content_rect = Rect::from_min_size(
-            Pos2::new(content_left, content_top),
-            Vec2::new((sw - 4.0).max(0.5), inner_h),
-        );
-        let total_lines = node.total_lines.max(1) as f32;
-        let line_h = inner_h / total_lines;
-        draw_code_rect(
-            painter,
-            target_rect,
-            content_rect,
-            node,
-            code_lines,
-            line_h,
-            stats,
-        );
-    }
+    let pad_world = 2.0_f32;
+    let content_w_world = (node.w - pad_world * 2.0).max(0.1);
+    let content_h_world = (node.h - header_world_h - 2.0).max(0.1);
+    let content_rect = Rect::from_min_size(
+        Pos2::new(
+            target_rect.min.x + pad_world * zoom,
+            target_rect.min.y + (header_world_h + 1.0) * zoom,
+        ),
+        Vec2::new(content_w_world * zoom, content_h_world * zoom),
+    );
+    let rows = node.total_lines.max(1) as f32;
+    let world_line_h = content_h_world / rows;
+    let screen_line_h = world_line_h * zoom;
+    draw_code_rect(
+        painter,
+        target_rect,
+        content_rect,
+        node,
+        code_lines,
+        screen_line_h,
+        stats,
+    );
 }
