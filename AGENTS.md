@@ -39,3 +39,4 @@
 ## 5. Git Workflow & Release Versioning
 - **Commit Discipline**: After completing any feature, fix, or refactor that compiles cleanly with zero warnings, create a Git commit on branch `main` with a concise English summary of what was added or changed.
 - **Version Bumping**: Increment the project version in `Cargo.toml` and application header (`v0.1.0` -> `v0.1.1` for fixes, `v0.2.0` for features, `v1.0.0` for major milestones) whenever preparing a release milestone.
+- **Remote Repository**: Target GitHub repository is `https://github.com/belugaRtx5080/NodeCode` (branch `main`). Always keep `LICENSE` intact and push verified commits with `git push origin main`.
