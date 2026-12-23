@@ -1,4 +1,5 @@
 use crate::camera3d::{fit_distance, OrbitCamera};
+use crate::colormode::ColorMode;
 use crate::ffi::{FileNode, LangStats};
 use crate::lod::DrawStats;
 use crate::render2d::draw_scene_2d;
@@ -37,6 +38,9 @@ pub struct ViewportState {
     pub target_pitch: f32,
     pub target_distance: f32,
     pub target_cam_target: Vec2,
+    pub focused_dir_idx: usize,
+    pub color_mode: ColorMode,
+    pub scroll_tree_to_selected: bool,
 }
 
 impl Default for ViewportState {
@@ -63,6 +67,9 @@ impl Default for ViewportState {
             target_pitch: DEFAULT_PITCH,
             target_distance: 0.0,
             target_cam_target: Vec2::ZERO,
+            focused_dir_idx: 0,
+            color_mode: ColorMode::Lang,
+            scroll_tree_to_selected: false,
         }
     }
 }

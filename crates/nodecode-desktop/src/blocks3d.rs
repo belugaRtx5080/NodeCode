@@ -1,7 +1,7 @@
 use crate::camera3d::OrbitCamera;
+use crate::colormode::{dir_tile_palette, file_tile_palette, ColorMode};
 use crate::ffi::{fmt_u64_spaced, FileNode};
 use crate::lod::{draw_code_quad, DrawStats};
-use crate::tiles::tile_palette;
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke};
 
 pub struct DirGeom {
@@ -73,20 +73,38 @@ pub fn draw_dir_floor(
     node: &FileNode,
     selected: bool,
     hovered: bool,
+    mode: ColorMode,
+    depth: usize,
 ) {
-    let fill = if selected {
-        Color32::from_rgba_unmultiplied(0x22, 0x25, 0x31, 210)
-    } else if hovered {
-        Color32::from_rgba_unmultiplied(0x1C, 0x1F, 0x29, 190)
+    let (fill, stroke_col) = if mode == ColorMode::Depth {
+        let (base_fill, base_stroke) = dir_tile_palette(depth, mode, selected, hovered);
+        let alpha = if selected {
+            210
+        } else if hovered {
+            190
+        } else {
+            170
+        };
+        (
+            Color32::from_rgba_unmultiplied(base_fill.r(), base_fill.g(), base_fill.b(), alpha),
+            base_stroke,
+        )
     } else {
-        Color32::from_rgba_unmultiplied(0x14, 0x16, 0x1E, 170)
-    };
-    let stroke_col = if selected {
-        Color32::from_rgb(0x56, 0x60, 0x78)
-    } else if hovered {
-        Color32::from_rgb(0x3A, 0x40, 0x50)
-    } else {
-        Color32::from_rgb(0x26, 0x29, 0x34)
+        let fill = if selected {
+            Color32::from_rgba_unmultiplied(0x22, 0x25, 0x31, 210)
+        } else if hovered {
+            Color32::from_rgba_unmultiplied(0x1C, 0x1F, 0x29, 190)
+        } else {
+            Color32::from_rgba_unmultiplied(0x14, 0x16, 0x1E, 170)
+        };
+        let stroke_col = if selected {
+            Color32::from_rgb(0x56, 0x60, 0x78)
+        } else if hovered {
+            Color32::from_rgb(0x3A, 0x40, 0x50)
+        } else {
+            Color32::from_rgb(0x26, 0x29, 0x34)
+        };
+        (fill, stroke_col)
     };
     draw_quad(painter, g.quad, fill, Stroke::new(1.0_f32, stroke_col));
     if g.bounds.width() > 72.0 && g.bounds.height() > 18.0 {
@@ -113,10 +131,21 @@ pub fn draw_file_block(
     hovered: bool,
     matches_search: bool,
     has_search: bool,
+    mode: ColorMode,
+    depth: usize,
     lines: &[String],
     stats: &mut DrawStats,
 ) {
-    let (fill, stroke_col) = tile_palette(lang_name, selected, hovered, matches_search, has_search);
+    let (fill, stroke_col, accent) = file_tile_palette(
+        node,
+        lang_name,
+        mode,
+        depth,
+        selected,
+        hovered,
+        matches_search,
+        has_search,
+    );
     let wall_base = blend(fill, Color32::from_rgb(0x35, 0x3A, 0x4C), 0.40);
     let wall_dark = blend(wall_base, Color32::from_rgb(0x07, 0x08, 0x0C), 0.68);
     let wall_lit = blend(wall_base, Color32::from_rgb(0x60, 0x68, 0x84), 0.20);
@@ -162,7 +191,7 @@ pub fn draw_file_block(
     }
     let top_fill = blend(fill, Color32::from_rgb(0x30, 0x34, 0x44), 0.28);
     let top_stroke = if selected {
-        Color32::from_rgb(0x7A, 0x82, 0x98)
+        blend(accent, Color32::from_rgb(0xE6, 0xE8, 0xF0), 0.35)
     } else {
         stroke_col
     };

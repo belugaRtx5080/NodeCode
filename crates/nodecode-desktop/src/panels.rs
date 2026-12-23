@@ -1,9 +1,15 @@
+use crate::actions::open_path;
 use crate::canvas::ViewportState;
-use crate::ffi::{fmt_mb_spaced, fmt_ms_spaced, fmt_u64_spaced, ProjectIndex};
+use crate::colormode::node_depth;
+use crate::ffi::{fmt_mb_spaced, fmt_u64_spaced, ProjectIndex};
 use crate::palette::lang_signature_color;
-use crate::profiler::{fmt_size_spaced, ProfilerState};
-use crate::theme::{subtle_button, BG_CONTROL, BORDER, TEXT_ACTIVE, TEXT_MUTED};
-use egui::{Color32, RichText, ScrollArea, Stroke, Ui, Vec2};
+use crate::profiler::ProfilerState;
+use crate::theme::{
+    subtle_button, BG_CONTROL, BG_CONTROL_HOVER, TEXT_ACTIVE, TEXT_DIM, TEXT_MUTED,
+};
+use egui::{Align2, Color32, FontId, Pos2, RichText, ScrollArea, Ui, Vec2};
+
+const TREE_ROW_H: f32 = 17.0;
 
 pub struct UiPanelsState {
     pub active_path: String,
@@ -62,25 +68,70 @@ pub fn draw_left_file_navigator(
     );
     ui.add_space(4.0);
     let nodes = index.nodes_slice();
-    ScrollArea::vertical()
+    let prev_spacing = ui.spacing().item_spacing.y;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let scroll_offset = if viewport.scroll_tree_to_selected {
+        viewport
+            .selected_node
+            .map(|sel| (sel as f32 * TREE_ROW_H - 72.0).max(0.0))
+    } else {
+        None
+    };
+    let mut scroll = ScrollArea::vertical()
         .id_salt("dir_tree_scroll")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            for (idx, node) in nodes.iter().enumerate() {
-                if !node.is_dir {
-                    continue;
-                }
-                let selected = viewport.selected_node == Some(idx);
-                let color = if selected { TEXT_ACTIVE } else { TEXT_MUTED };
-                let row_text = format!("{}  |  {}", node.name_str(), fmt_mb_spaced(node.bytes));
-                let text = RichText::new(row_text).monospace().size(11.0).color(color);
-                if ui.selectable_label(selected, text).clicked() {
-                    viewport.selected_node = Some(idx);
-                    viewport.focus_node(node, viewport.last_layout_size);
-                }
+        .auto_shrink([false, false]);
+    if let Some(offset) = scroll_offset {
+        scroll = scroll.vertical_scroll_offset(offset);
+    }
+    scroll.show_rows(ui, TREE_ROW_H, nodes.len(), |ui, range| {
+        for idx in range {
+            let node = &nodes[idx];
+            let selected = viewport.selected_node == Some(idx);
+            let (rect, response) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width(), TREE_ROW_H),
+                egui::Sense::click(),
+            );
+            if selected {
+                ui.painter()
+                    .rect_filled(rect, 0.0, Color32::from_rgb(0x2A, 0x2F, 0x4C));
+            } else if response.hovered() {
+                ui.painter().rect_filled(rect, 0.0, BG_CONTROL_HOVER);
             }
-        });
+            let depth = node_depth(nodes, idx);
+            let name = if idx == 0 { "root".to_string() } else { node.name_str() };
+            let row = format!("{}{}  |  {}", "  ".repeat(depth), name, fmt_mb_spaced(node.bytes));
+            let color = if selected {
+                TEXT_ACTIVE
+            } else if node.is_dir {
+                TEXT_MUTED
+            } else {
+                TEXT_DIM
+            };
+            ui.painter()
+                .with_clip_rect(rect.intersect(ui.clip_rect()))
+                .text(
+                    Pos2::new(rect.min.x + 4.0, rect.center().y),
+                    Align2::LEFT_CENTER,
+                    row,
+                    FontId::monospace(10.5),
+                    color,
+                );
+            if response.clicked() {
+                viewport.selected_node = Some(idx);
+                viewport.scroll_tree_to_selected = false;
+                if node.is_dir {
+                    viewport.focused_dir_idx = idx;
+                } else if node.parent_idx != u32::MAX && (node.parent_idx as usize) < nodes.len() {
+                    viewport.focused_dir_idx = node.parent_idx as usize;
+                }
+                viewport.focus_node(node, viewport.last_layout_size);
+            }
+        }
+    });
+    ui.spacing_mut().item_spacing.y = prev_spacing;
+    if scroll_offset.is_some() {
+        viewport.scroll_tree_to_selected = false;
+    }
 }
 
 pub fn draw_right_metrics_panel(
@@ -126,26 +177,10 @@ fn draw_metrics_contents(
         .show(ui, |ui| {
             let rows: [(&str, String); 5] = [
                 ("Total Size", fmt_mb_spaced(index.total_bytes)),
-                (
-                    "Files / Dirs",
-                    format!(
-                        "{} / {}",
-                        fmt_u64_spaced(index.total_files),
-                        fmt_u64_spaced(index.total_dirs)
-                    ),
-                ),
-                (
-                    "Pure Code",
-                    format!("{} ({:.1}%)", fmt_u64_spaced(index.total_code_lines), code_pct),
-                ),
-                (
-                    "Comments",
-                    format!("{} ({:.1}%)", fmt_u64_spaced(index.total_comment_lines), comm_pct),
-                ),
-                (
-                    "Blank Lines",
-                    format!("{} ({:.1}%)", fmt_u64_spaced(index.total_blank_lines), blank_pct),
-                ),
+                ("Files / Dirs", format!("{} / {}", fmt_u64_spaced(index.total_files), fmt_u64_spaced(index.total_dirs))),
+                ("Pure Code", format!("{} ({:.1}%)", fmt_u64_spaced(index.total_code_lines), code_pct)),
+                ("Comments", format!("{} ({:.1}%)", fmt_u64_spaced(index.total_comment_lines), comm_pct)),
+                ("Blank Lines", format!("{} ({:.1}%)", fmt_u64_spaced(index.total_blank_lines), blank_pct)),
             ];
             for (label, value) in rows {
                 ui.label(RichText::new(label).monospace().color(TEXT_MUTED));
@@ -226,65 +261,26 @@ fn draw_metrics_contents(
                 fmt_u64_spaced(node.comment_lines),
                 fmt_u64_spaced(node.blank_lines)
             );
-            ui.label(
-                RichText::new(detail)
-                    .monospace()
-                    .size(10.5)
-                    .color(TEXT_MUTED),
-            );
+            ui.label(RichText::new(detail).monospace().size(10.5).color(TEXT_MUTED));
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if subtle_button(ui, "[ Copy Path ]", false).clicked() {
+                    ui.ctx().copy_text(node.path_str());
+                }
+                if subtle_button(ui, "[ Open File ]", false).clicked() {
+                    open_path(&node.path_str());
+                }
+            });
         }
     }
 
     if panel_state.show_profiler {
-        ui.add_space(8.0);
-        ui.separator();
-        ui.label(
-            RichText::new("PROFILER MODULE")
-                .monospace()
-                .strong()
-                .color(TEXT_ACTIVE),
+        crate::profiler_overlay::draw_profiler_module(
+            ui,
+            index,
+            panel_state,
+            viewport,
+            profiler,
         );
-        ui.add_space(4.0);
-        egui::Frame::new()
-            .fill(Color32::from_rgb(0x10, 0x11, 0x14))
-            .stroke(Stroke::new(1.0_f32, BORDER))
-            .inner_margin(6.0)
-            .corner_radius(1.0)
-            .show(ui, |ui| {
-                let rows: [(&str, String); 8] = [
-                    ("Loaded Nodes", fmt_u64_spaced(index.node_count as u64)),
-                    ("Visible Elements", fmt_u64_spaced(viewport.visible_elements as u64)),
-                    (
-                        "Code Strips / Glyphs",
-                        format!(
-                            "{} / {}",
-                            fmt_u64_spaced(viewport.code_strips as u64),
-                            fmt_u64_spaced(viewport.text_lines as u64)
-                        ),
-                    ),
-                    ("Cached Buffers", fmt_u64_spaced(viewport.file_cache.len() as u64)),
-                    (
-                        "GPU Textures / Atlases",
-                        format!(
-                            "{} / {}",
-                            fmt_u64_spaced(profiler.gpu_textures as u64),
-                            fmt_u64_spaced(profiler.glyph_atlases as u64)
-                        ),
-                    ),
-                    ("Process RSS", fmt_size_spaced(profiler.rss_bytes)),
-                    ("CPU Frame Time", fmt_ms_spaced(panel_state.cpu_frame_ms)),
-                    ("Render Rate", format!("{:.0} FPS", profiler.fps)),
-                ];
-                egui::Grid::new("right_profiler_grid")
-                    .num_columns(2)
-                    .spacing([8.0, 2.0])
-                    .show(ui, |ui| {
-                        for (label, value) in rows {
-                            ui.label(RichText::new(label).monospace().size(10.0).color(TEXT_MUTED));
-                            ui.label(RichText::new(value).monospace().size(10.0).color(TEXT_ACTIVE));
-                            ui.end_row();
-                        }
-                    });
-            });
     }
 }

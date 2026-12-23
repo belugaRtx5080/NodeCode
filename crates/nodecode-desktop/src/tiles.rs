@@ -1,6 +1,6 @@
+use crate::colormode::{dir_tile_palette, file_tile_palette, ColorMode};
 use crate::ffi::{fmt_mb_spaced, fmt_u64_spaced, FileNode};
 use crate::lod::{draw_code_rect, DrawStats};
-use crate::palette::{lang_palette, lang_signature_color, mix_color};
 use crate::theme::{BORDER, TEXT_ACTIVE};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
@@ -13,22 +13,11 @@ pub fn draw_directory_tile(
     selected: bool,
     hovered: bool,
     node: &FileNode,
+    mode: ColorMode,
+    depth: usize,
 ) {
-    let fill = if selected {
-        Color32::from_rgb(0x1B, 0x1E, 0x26)
-    } else if hovered {
-        Color32::from_rgb(0x16, 0x19, 0x20)
-    } else {
-        Color32::from_rgb(0x13, 0x15, 0x1B)
-    };
+    let (fill, stroke_col) = dir_tile_palette(depth, mode, selected, hovered);
     painter.rect_filled(node_rect, 0.0, fill);
-    let stroke_col = if selected {
-        Color32::from_rgb(0x4C, 0x55, 0x6A)
-    } else if hovered {
-        Color32::from_rgb(0x33, 0x38, 0x46)
-    } else {
-        Color32::from_rgb(0x24, 0x27, 0x30)
-    };
     painter.rect_stroke(
         node_rect,
         0.0,
@@ -61,23 +50,6 @@ pub fn draw_directory_tile(
     }
 }
 
-pub fn tile_palette(
-    lang_name: &str,
-    selected: bool,
-    hovered: bool,
-    matches_search: bool,
-    has_search: bool,
-) -> (Color32, Color32) {
-    let (mut fill, mut stroke_col) = lang_palette(lang_name, selected, hovered);
-    if !matches_search {
-        fill = Color32::from_rgb(0x11, 0x12, 0x16);
-        stroke_col = Color32::from_rgb(0x1C, 0x1E, 0x26);
-    } else if has_search {
-        stroke_col = Color32::from_rgb(0x6C, 0x76, 0x90);
-    }
-    (fill, stroke_col)
-}
-
 pub fn draw_file_tile(
     painter: &Painter,
     node_rect: Rect,
@@ -89,11 +61,21 @@ pub fn draw_file_tile(
     hovered: bool,
     matches_search: bool,
     has_search: bool,
+    mode: ColorMode,
+    depth: usize,
     code_lines: &[String],
     stats: &mut DrawStats,
 ) {
-    let sig = lang_signature_color(lang_name);
-    let (fill, stroke_col) = tile_palette(lang_name, selected, hovered, matches_search, has_search);
+    let (fill, stroke_col, accent) = file_tile_palette(
+        node,
+        lang_name,
+        mode,
+        depth,
+        selected,
+        hovered,
+        matches_search,
+        has_search,
+    );
     let target_rect = node_rect;
     painter.rect_filled(target_rect, 0.0, fill);
     painter.rect_stroke(
@@ -118,11 +100,6 @@ pub fn draw_file_tile(
             d += 7.0;
         }
     }
-    let accent = if matches_search {
-        sig
-    } else {
-        mix_color((0x30, 0x32, 0x3A), sig, 0.35)
-    };
     let accent_w = 2.0_f32.min(sw);
     if accent_w > 0.0 {
         painter.rect_filled(

@@ -1,8 +1,12 @@
+mod actions;
 mod camera3d;
 mod blocks3d;
+mod breadcrumbs;
 mod canvas;
+mod colormode;
 mod ffi;
 mod lod;
+mod navigation;
 mod palette;
 mod panels;
 mod profiler;
@@ -15,6 +19,7 @@ mod theme;
 mod tiles;
 
 use canvas::{draw_code_canvas, ViewportState};
+use colormode::ColorMode;
 use eframe::egui;
 use egui::{RichText, Stroke};
 use ffi::{fmt_mb_spaced, fmt_ms_spaced, fmt_u64_spaced, now_ms, ProjectIndex};
@@ -59,6 +64,9 @@ impl NodeCodeApp {
         self.panels.new_path_input = path.clone();
         self.viewport.file_cache.clear();
         self.viewport.reset_view();
+        self.viewport.focused_dir_idx = 0;
+        self.viewport.selected_node = None;
+        self.viewport.scroll_tree_to_selected = false;
         let idx_clone = Arc::clone(&self.index);
         let init_ms = self.window_init_ms;
         std::thread::spawn(move || {
@@ -87,10 +95,16 @@ impl eframe::App for NodeCodeApp {
                 )
                 .show(ctx, |ui| {
                     ui.horizontal_centered(|ui| {
-                        ui.label(RichText::new("NODECODE v0.6.0").monospace().size(11.0).color(TEXT_MUTED));
+                        ui.label(RichText::new("NODECODE v0.7.0").monospace().size(11.0).color(TEXT_MUTED));
                         if subtle_button(ui, "[ 2D ]", !self.viewport.is_3d).clicked() { self.viewport.is_3d = false; }
                         if subtle_button(ui, "[ 3D ]", self.viewport.is_3d).clicked() { self.viewport.is_3d = true; }
                         if subtle_button(ui, "[ Reset ]", false).clicked() { self.viewport.reset_view(); }
+                        for mode in ColorMode::ALL {
+                            let label = format!("[ {} ]", mode.label());
+                            if subtle_button(ui, &label, self.viewport.color_mode == mode).clicked() {
+                                self.viewport.color_mode = mode;
+                            }
+                        }
                         ui.add(egui::TextEdit::singleline(&mut self.viewport.search_query)
                             .hint_text("Filter...").desired_width(120.0).font(egui::TextStyle::Monospace));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -189,6 +203,7 @@ impl eframe::App for NodeCodeApp {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(BG_VIEWPORT))
                 .show(ctx, |ui| {
+                    breadcrumbs::draw_breadcrumbs(ui, idx.nodes_slice(), &mut self.viewport);
                     let avail = ui.available_size();
                     if (avail - self.viewport.last_layout_size).length() > 4.0
                         && idx.node_count > 0
@@ -221,7 +236,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v0.6.0")
+            .with_title("NodeCode v0.7.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

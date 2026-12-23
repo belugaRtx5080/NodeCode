@@ -3,8 +3,10 @@ use crate::blocks3d::{
 };
 use crate::camera3d::OrbitCamera;
 use crate::canvas::{cached_lines, ViewportState};
+use crate::colormode::node_depth;
 use crate::ffi::{FileNode, LangStats};
 use crate::lod::DrawStats;
+use crate::navigation::in_focus_subtree;
 use egui::{Painter, Pos2, Rect};
 use std::cmp::Ordering;
 
@@ -42,6 +44,9 @@ pub fn draw_scene_3d(
     let mut files: Vec<FileGeom> = Vec::new();
     for (idx, node) in nodes.iter().enumerate() {
         if idx == 0 || node.w <= 0.0 || node.h <= 0.0 {
+            continue;
+        }
+        if !in_focus_subtree(nodes, idx, state.focused_dir_idx) {
             continue;
         }
         let x0 = node.x;
@@ -123,16 +128,23 @@ pub fn draw_scene_3d(
     state.hovered_node = hovered_idx;
     if let Some(i) = clicked_idx {
         state.selected_node = Some(i);
+        state.scroll_tree_to_selected = true;
     }
     if let Some(i) = double_idx {
         state.selected_node = Some(i);
+        state.scroll_tree_to_selected = true;
+        if nodes.get(i).map(|n| n.is_dir).unwrap_or(false) {
+            state.focused_dir_idx = i;
+        }
     }
+    let mode = state.color_mode;
     let mut drawn = 0usize;
     for g in &dirs {
         let node = &nodes[g.idx];
         let selected = state.selected_node == Some(g.idx);
         let hovered = state.hovered_node == Some(g.idx);
-        draw_dir_floor(painter, g, node, selected, hovered);
+        let depth = node_depth(nodes, g.idx);
+        draw_dir_floor(painter, g, node, selected, hovered, mode, depth);
         drawn += 1;
     }
     for g in &files {
@@ -150,6 +162,7 @@ pub fn draw_scene_3d(
         };
         let path_str = node.path_str();
         let lines = cached_lines(&mut state.file_cache, &path_str);
+        let depth = node_depth(nodes, g.idx);
         draw_file_block(
             painter,
             cam,
@@ -160,6 +173,8 @@ pub fn draw_scene_3d(
             hovered,
             matches_search,
             has_search,
+            mode,
+            depth,
             lines,
             stats,
         );

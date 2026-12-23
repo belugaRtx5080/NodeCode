@@ -1,6 +1,7 @@
 use crate::canvas::ViewportState;
 use crate::ffi::{fmt_ms_spaced, fmt_u64_spaced, ProjectIndex};
-use crate::profiler::{core_loads, ProfilerState};
+use crate::panels::UiPanelsState;
+use crate::profiler::{core_loads, fmt_size_spaced, ProfilerState};
 use crate::profiler_widgets::{
     draw_counters, draw_graph, draw_memory_section, draw_metric_bar, draw_per_core, BG_CARD,
     BORDER_OVERLAY, TEXT_PRIMARY, TEXT_SECONDARY,
@@ -95,6 +96,68 @@ fn draw_contents(
     ui.label(RichText::new("LOADED OBJECTS").monospace().size(10.0).color(TEXT_PRIMARY));
     ui.add_space(4.0);
     draw_counters(ui, state, index, viewport);
+}
+
+pub fn draw_profiler_module(
+    ui: &mut egui::Ui,
+    index: &ProjectIndex,
+    panel_state: &UiPanelsState,
+    viewport: &ViewportState,
+    profiler: &ProfilerState,
+) {
+    ui.add_space(8.0);
+    ui.separator();
+    ui.label(
+        RichText::new("PROFILER MODULE")
+            .monospace()
+            .strong()
+            .color(TEXT_PRIMARY),
+    );
+    ui.add_space(4.0);
+    egui::Frame::new()
+        .fill(Color32::from_rgb(0x10, 0x11, 0x14))
+        .stroke(egui::Stroke::new(1.0_f32, BORDER_OVERLAY))
+        .inner_margin(6.0)
+        .corner_radius(1.0)
+        .show(ui, |ui| {
+            let rows: [(&str, String); 8] = [
+                ("Loaded Nodes", fmt_u64_spaced(index.node_count as u64)),
+                ("Visible Elements", fmt_u64_spaced(viewport.visible_elements as u64)),
+                (
+                    "Code Strips / Glyphs",
+                    format!(
+                        "{} / {}",
+                        fmt_u64_spaced(viewport.code_strips as u64),
+                        fmt_u64_spaced(viewport.text_lines as u64)
+                    ),
+                ),
+                (
+                    "Cached Buffers",
+                    fmt_u64_spaced(viewport.file_cache.len() as u64),
+                ),
+                (
+                    "GPU Textures / Atlases",
+                    format!(
+                        "{} / {}",
+                        fmt_u64_spaced(profiler.gpu_textures as u64),
+                        fmt_u64_spaced(profiler.glyph_atlases as u64)
+                    ),
+                ),
+                ("Process RSS", fmt_size_spaced(profiler.rss_bytes)),
+                ("CPU Frame Time", fmt_ms_spaced(panel_state.cpu_frame_ms)),
+                ("Render Rate", format!("{:.0} FPS", profiler.fps)),
+            ];
+            egui::Grid::new("right_profiler_grid")
+                .num_columns(2)
+                .spacing([8.0, 2.0])
+                .show(ui, |ui| {
+                    for (label, value) in rows {
+                        ui.label(RichText::new(label).monospace().size(10.0).color(TEXT_SECONDARY));
+                        ui.label(RichText::new(value).monospace().size(10.0).color(TEXT_PRIMARY));
+                        ui.end_row();
+                    }
+                });
+        });
 }
 
 pub fn draw_profiler_overlay(

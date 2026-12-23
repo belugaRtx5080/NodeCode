@@ -1,6 +1,8 @@
 use crate::canvas::{cached_lines, ViewportState};
+use crate::colormode::node_depth;
 use crate::ffi::{FileNode, LangStats};
 use crate::lod::DrawStats;
+use crate::navigation::in_focus_subtree;
 use crate::tiles::{draw_directory_tile, draw_file_tile};
 use egui::{Painter, Pos2, Rect, Vec2};
 
@@ -21,8 +23,12 @@ pub fn draw_scene_2d(
     let zoom = state.zoom;
     let mut count = 0usize;
     let mut focus_target: Option<FileNode> = None;
+    let focused_dir = state.focused_dir_idx;
     for (idx, node) in nodes.iter().enumerate() {
         if idx == 0 {
+            continue;
+        }
+        if !in_focus_subtree(nodes, idx, focused_dir) {
             continue;
         }
         let sw = node.w * zoom;
@@ -43,15 +49,22 @@ pub fn draw_scene_2d(
         if let Some(cp) = click_pos {
             if node_rect.contains(cp) {
                 state.selected_node = Some(idx);
+                state.scroll_tree_to_selected = true;
             }
         }
         if let Some(dcp) = double_click_pos {
             if node_rect.contains(dcp) {
                 state.selected_node = Some(idx);
+                state.scroll_tree_to_selected = true;
+                if node.is_dir {
+                    state.focused_dir_idx = idx;
+                }
                 focus_target = Some(*node);
             }
         }
         let selected = state.selected_node == Some(idx);
+        let mode = state.color_mode;
+        let depth = node_depth(nodes, idx);
         count += 1;
         let matches_search = if has_search {
             node.name_str().to_lowercase().contains(query_lower)
@@ -68,6 +81,8 @@ pub fn draw_scene_2d(
                 selected,
                 is_hovered,
                 node,
+                mode,
+                depth,
             );
             continue;
         }
@@ -88,6 +103,8 @@ pub fn draw_scene_2d(
             is_hovered,
             matches_search,
             has_search,
+            mode,
+            depth,
             code_lines,
             stats,
         );
