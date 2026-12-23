@@ -1,6 +1,7 @@
 use crate::palette::lang_signature_color;
 use crate::canvas::ViewportState;
-use crate::ffi::{fmt_mb_spaced, fmt_ms_spaced, fmt_u64_spaced, read_process_rss_mb, ProjectIndex};
+use crate::ffi::{fmt_mb_spaced, fmt_ms_spaced, fmt_u64_spaced, ProjectIndex};
+use crate::profiler::{fmt_size_spaced, ProfilerState};
 use crate::theme::{BG_CONTROL, BORDER, TEXT_ACTIVE, TEXT_MUTED};
 use egui::{Color32, RichText, ScrollArea, Stroke, Ui, Vec2};
 
@@ -121,6 +122,7 @@ pub fn draw_right_metrics_panel(
     index: &ProjectIndex,
     panel_state: &mut UiPanelsState,
     viewport: &ViewportState,
+    profiler: &ProfilerState,
 ) {
     ui.label(
         RichText::new("CODE METRICS")
@@ -239,52 +241,44 @@ pub fn draw_right_metrics_panel(
         ui.add_space(8.0);
         ui.separator();
         ui.label(
-            RichText::new("RUNTIME PROFILER")
+            RichText::new("PROFILER MODULE")
                 .monospace()
                 .strong()
                 .color(TEXT_ACTIVE),
         );
         ui.add_space(4.0);
-        let rss_mb = read_process_rss_mb();
-        let fps = if panel_state.cpu_frame_ms > 0.001 {
-            1000.0 / panel_state.cpu_frame_ms
-        } else {
-            0.0
-        };
         egui::Frame::new()
-            .fill(Color32::from_rgb(0x0E, 0x0F, 0x13))
+            .fill(Color32::from_rgb(0x10, 0x11, 0x14))
             .stroke(Stroke::new(1.0_f32, BORDER))
             .inner_margin(6.0)
             .corner_radius(1.0)
             .show(ui, |ui| {
-                let stats = [
-                    format!(
-                        "Visible Elements : {}",
-                        fmt_u64_spaced(viewport.visible_elements as u64)
+                let rows: [(&str, String); 8] = [
+                    ("Loaded Nodes", fmt_u64_spaced(index.node_count as u64)),
+                    ("Visible Elements", fmt_u64_spaced(viewport.visible_elements as u64)),
+                    (
+                        "Code Strips / Glyphs",
+                        format!("{} / {}", fmt_u64_spaced(viewport.code_strips as u64), fmt_u64_spaced(viewport.text_lines as u64)),
                     ),
-                    format!(
-                        "Code Strips      : {}",
-                        fmt_u64_spaced(viewport.code_strips as u64)
+                    ("Cached Buffers", fmt_u64_spaced(viewport.file_cache.len() as u64)),
+                    (
+                        "GPU Textures / Atlases",
+                        format!("{} / {}", fmt_u64_spaced(profiler.gpu_textures as u64), fmt_u64_spaced(profiler.glyph_atlases as u64)),
                     ),
-                    format!(
-                        "Text Lines       : {}",
-                        fmt_u64_spaced(viewport.text_lines as u64)
-                    ),
-                    format!("Process RAM      : {:.2} MB", rss_mb),
-                    format!(
-                        "CPU Frame Time   : {}",
-                        fmt_ms_spaced(panel_state.cpu_frame_ms)
-                    ),
-                    format!("Render Rate      : {:.0} FPS", fps),
+                    ("Process RSS", fmt_size_spaced(profiler.rss_bytes)),
+                    ("CPU Frame Time", fmt_ms_spaced(panel_state.cpu_frame_ms)),
+                    ("Render Rate", format!("{:.0} FPS", profiler.fps)),
                 ];
-                for line in stats {
-                    ui.label(
-                        RichText::new(line)
-                            .monospace()
-                            .size(11.0)
-                            .color(TEXT_ACTIVE),
-                    );
-                }
+                egui::Grid::new("right_profiler_grid")
+                    .num_columns(2)
+                    .spacing([8.0, 2.0])
+                    .show(ui, |ui| {
+                        for (label, value) in rows {
+                            ui.label(RichText::new(label).monospace().size(10.0).color(TEXT_MUTED));
+                            ui.label(RichText::new(value).monospace().size(10.0).color(TEXT_ACTIVE));
+                            ui.end_row();
+                        }
+                    });
             });
     }
 }

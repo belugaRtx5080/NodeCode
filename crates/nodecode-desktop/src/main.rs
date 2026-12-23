@@ -5,6 +5,9 @@ mod ffi;
 mod lod;
 mod palette;
 mod panels;
+mod profiler;
+mod profiler_overlay;
+mod profiler_widgets;
 mod render3d;
 mod theme;
 mod tiles;
@@ -14,6 +17,7 @@ use eframe::egui;
 use egui::{RichText, Stroke};
 use ffi::{fmt_mb_spaced, fmt_ms_spaced, fmt_u64_spaced, now_ms, ProjectIndex};
 use panels::{draw_left_project_manager, draw_right_metrics_panel, ProjectEntry, UiPanelsState};
+use profiler::ProfilerState;
 use std::sync::{Arc, Mutex};
 use theme::{
     apply_low_profile_theme, subtle_button, BG_BAR, BG_PANEL, BG_VIEWPORT, BORDER, TEXT_ACTIVE,
@@ -24,6 +28,7 @@ struct NodeCodeApp {
     index: Arc<Mutex<Box<ProjectIndex>>>,
     viewport: ViewportState,
     panels: UiPanelsState,
+    profiler: ProfilerState,
     window_init_ms: f64,
     scan_started_ms: f64,
 }
@@ -38,6 +43,7 @@ impl NodeCodeApp {
             index,
             viewport: ViewportState::default(),
             panels: UiPanelsState::default(),
+            profiler: ProfilerState::new(),
             window_init_ms,
             scan_started_ms: 0.0,
         };
@@ -77,12 +83,7 @@ impl eframe::App for NodeCodeApp {
                 )
                 .show(ctx, |ui| {
                     ui.horizontal_centered(|ui| {
-                        ui.label(
-                            RichText::new("NODECODE v0.5.0")
-                                .monospace()
-                                .size(11.0)
-                                .color(TEXT_MUTED),
-                        );
+                        ui.label(RichText::new("NODECODE v0.5.0").monospace().size(11.0).color(TEXT_MUTED));
                         ui.separator();
                         for i in 0..self.panels.projects.len() {
                             let active = i == self.panels.active_project_idx;
@@ -93,33 +94,20 @@ impl eframe::App for NodeCodeApp {
                             }
                         }
                         ui.separator();
-                        if subtle_button(ui, "2D", !self.viewport.is_3d).clicked() {
-                            self.viewport.is_3d = false;
-                        }
-                        if subtle_button(ui, "3D", self.viewport.is_3d).clicked() {
-                            self.viewport.is_3d = true;
-                        }
-                        if subtle_button(ui, "Reset", false).clicked() {
-                            self.viewport.reset_view();
-                        }
+                        if subtle_button(ui, "2D", !self.viewport.is_3d).clicked() { self.viewport.is_3d = false; }
+                        if subtle_button(ui, "3D", self.viewport.is_3d).clicked() { self.viewport.is_3d = true; }
+                        if subtle_button(ui, "Reset", false).clicked() { self.viewport.reset_view(); }
                         ui.separator();
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.viewport.search_query)
-                                .hint_text("Filter files...")
-                                .desired_width(130.0)
-                                .font(egui::TextStyle::Monospace),
-                        );
+                        ui.add(egui::TextEdit::singleline(&mut self.viewport.search_query)
+                            .hint_text("Filter files...").desired_width(130.0).font(egui::TextStyle::Monospace));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if subtle_button(ui, "Profiler", self.panels.show_profiler).clicked() {
                                 self.panels.show_profiler = !self.panels.show_profiler;
                             }
                             if !idx.is_scanning_now() {
                                 let st = format!("Startup {}", fmt_ms_spaced(idx.telemetry.total_ms));
-                                if subtle_button(ui, &st, self.panels.show_startup_details)
-                                    .clicked()
-                                {
-                                    self.panels.show_startup_details =
-                                        !self.panels.show_startup_details;
+                                if subtle_button(ui, &st, self.panels.show_startup_details).clicked() {
+                                    self.panels.show_startup_details = !self.panels.show_startup_details;
                                 }
                             }
                         });
@@ -136,18 +124,9 @@ impl eframe::App for NodeCodeApp {
                 )
                 .show(ctx, |ui| {
                     ui.horizontal_centered(|ui| {
-                        let active_path = self
-                            .panels
-                            .projects
-                            .get(self.panels.active_project_idx)
-                            .map(|p| p.path.as_str())
-                            .unwrap_or(".");
-                        ui.label(
-                            RichText::new(active_path)
-                                .monospace()
-                                .size(10.5)
-                                .color(TEXT_DIM),
-                        );
+                        let active_path = self.panels.projects.get(self.panels.active_project_idx)
+                            .map(|p| p.path.as_str()).unwrap_or(".");
+                        ui.label(RichText::new(active_path).monospace().size(10.5).color(TEXT_DIM));
                         ui.with_layout(
                             egui::Layout::right_to_left(egui::Align::Center),
                             |ui| {
@@ -159,12 +138,7 @@ impl eframe::App for NodeCodeApp {
                                         fmt_u64_spaced(idx.live_lines()),
                                         fmt_ms_spaced(elapsed)
                                     );
-                                    ui.label(
-                                        RichText::new(status)
-                                            .monospace()
-                                            .size(10.5)
-                                            .color(TEXT_ACTIVE),
-                                    );
+                                    ui.label(RichText::new(status).monospace().size(10.5).color(TEXT_ACTIVE));
                                     ctx.request_repaint();
                                 } else {
                                     let summary = format!(
@@ -174,12 +148,7 @@ impl eframe::App for NodeCodeApp {
                                         fmt_mb_spaced(idx.total_bytes),
                                         self.viewport.zoom
                                     );
-                                    ui.label(
-                                        RichText::new(summary)
-                                            .monospace()
-                                            .size(10.5)
-                                            .color(TEXT_MUTED),
-                                    );
+                                    ui.label(RichText::new(summary).monospace().size(10.5).color(TEXT_MUTED));
                                 }
                             },
                         );
@@ -199,24 +168,11 @@ impl eframe::App for NodeCodeApp {
                             format!("2D/3D Layout      : {}", fmt_ms_spaced(t.layout_ms)),
                         ];
                         for line in rows {
-                            ui.label(
-                                RichText::new(line)
-                                    .monospace()
-                                    .size(11.0)
-                                    .color(TEXT_MUTED),
-                            );
+                            ui.label(RichText::new(line).monospace().size(11.0).color(TEXT_MUTED));
                         }
                         ui.separator();
-                        ui.label(
-                            RichText::new(format!(
-                                "Total Ready Time  : {}",
-                                fmt_ms_spaced(t.total_ms)
-                            ))
-                            .monospace()
-                            .size(11.0)
-                            .strong()
-                            .color(TEXT_ACTIVE),
-                        );
+                        ui.label(RichText::new(format!("Total Ready Time  : {}", fmt_ms_spaced(t.total_ms)))
+                            .monospace().size(11.0).strong().color(TEXT_ACTIVE));
                     });
             }
 
@@ -229,20 +185,14 @@ impl eframe::App for NodeCodeApp {
                 .resizable(true)
                 .frame(panel_frame)
                 .show(ctx, |ui| {
-                    draw_left_project_manager(
-                        ui,
-                        &idx,
-                        &mut self.panels,
-                        &mut self.viewport,
-                        &mut pending_scan,
-                    );
+                    draw_left_project_manager(ui, &idx, &mut self.panels, &mut self.viewport, &mut pending_scan);
                 });
             egui::SidePanel::right("right_metrics_panel")
                 .default_width(245.0)
                 .resizable(true)
                 .frame(panel_frame)
                 .show(ctx, |ui| {
-                    draw_right_metrics_panel(ui, &idx, &mut self.panels, &self.viewport);
+                    draw_right_metrics_panel(ui, &idx, &mut self.panels, &self.viewport, &self.profiler);
                 });
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(BG_VIEWPORT))
@@ -256,13 +206,11 @@ impl eframe::App for NodeCodeApp {
                     }
                     let langs_copy = idx.langs;
                     let lang_count = idx.lang_count;
-                    draw_code_canvas(
-                        ui,
-                        idx.nodes_slice(),
-                        &langs_copy[..lang_count],
-                        &mut self.viewport,
-                    );
+                    draw_code_canvas(ui, idx.nodes_slice(), &langs_copy[..lang_count], &mut self.viewport);
                 });
+            if self.panels.show_profiler {
+                profiler::draw_profiler_overlay(ctx, &mut self.profiler, &idx, &self.viewport, self.panels.cpu_frame_ms);
+            }
         } else {
             ctx.request_repaint();
         }
@@ -280,7 +228,12 @@ impl eframe::App for NodeCodeApp {
             }
             self.trigger_scan(path);
         }
-        self.panels.cpu_frame_ms = unsafe { now_ms() } - frame_t0;
+        let end_ms = unsafe { now_ms() };
+        self.panels.cpu_frame_ms = end_ms - frame_t0;
+        self.profiler.record_frame(end_ms, self.panels.cpu_frame_ms);
+        if self.panels.show_profiler {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
     }
 }
 fn main() -> eframe::Result<()> {
