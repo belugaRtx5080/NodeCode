@@ -1,6 +1,7 @@
 #include "nodecode_core.h"
 #include <stdlib.h>
 #include <string.h>
+#include <float.h>
 
 typedef struct {
     uint32_t node_idx;
@@ -15,8 +16,26 @@ static int cmp_layout_item_desc(const void *a, const void *b) {
     return 0;
 }
 
-static void slice_and_dice(ProjectIndex *idx, LayoutItem *items, size_t count, float x, float y, float w, float h, int depth) {
-    if (count == 0 || w <= 0.0f || h <= 0.0f) return;
+static double worst_aspect(const LayoutItem *row, size_t count, double row_sum, double side_len) {
+    if (count == 0 || row_sum <= 0.0 || side_len <= 0.0) return DBL_MAX;
+    double s2 = side_len * side_len;
+    double r2 = row_sum * row_sum;
+    double max_val = 0.0;
+    for (size_t i = 0; i < count; i++) {
+        double w = row[i].weight;
+        if (w <= 0.0) continue;
+        double a1 = (s2 * w) / r2;
+        double a2 = r2 / (s2 * w);
+        double aspect = a1 > a2 ? a1 : a2;
+        if (aspect > max_val) max_val = aspect;
+    }
+    return max_val;
+}
+
+static void layout_node_children(ProjectIndex *idx, uint32_t parent_idx, float x, float y, float w, float h);
+
+static void squarify_items(ProjectIndex *idx, LayoutItem *items, size_t count, float x, float y, float w, float h) {
+    if (count == 0 || w <= 0.5f || h <= 0.5f) return;
 
     double total_weight = 0.0;
     for (size_t i = 0; i < count; i++) {
@@ -24,66 +43,120 @@ static void slice_and_dice(ProjectIndex *idx, LayoutItem *items, size_t count, f
     }
     if (total_weight <= 0.0) return;
 
-    bool horizontal = (w >= h);
-    float cursor = horizontal ? x : y;
-
+    double total_area = (double)w * (double)h;
+    double scale = total_area / total_weight;
     for (size_t i = 0; i < count; i++) {
-        double ratio = items[i].weight / total_weight;
-        FileNode *n = &idx->nodes[items[i].node_idx];
+        items[i].weight *= scale;
+    }
 
-        if (horizontal) {
-            float item_w = (float)(w * ratio);
-            n->x = cursor;
-            n->y = y;
-            n->w = item_w;
-            n->h = h;
-            cursor += item_w;
-        } else {
-            float item_h = (float)(h * ratio);
-            n->x = x;
-            n->y = cursor;
-            n->w = w;
-            n->h = item_h;
-            cursor += item_h;
-        }
+    size_t pos = 0;
+    float cx = x;
+    float cy = y;
+    float cw = w;
+    float ch = h;
 
-        if (n->is_dir && n->w > 4.0f && n->h > 4.0f) {
-            float header_h = n->h > 22.0f ? 18.0f : 0.0f;
-            float pad = 2.0f;
-            float inner_x = n->x + pad;
-            float inner_y = n->y + header_h + pad;
-            float inner_w = n->w - pad * 2.0f;
-            float inner_h = n->h - header_h - pad * 2.0f;
+    while (pos < count && cw > 0.5f && ch > 0.5f) {
+        bool vertical_strip = (cw >= ch);
+        double side = vertical_strip ? (double)ch : (double)cw;
 
-            if (inner_w > 2.0f && inner_h > 2.0f) {
-                size_t child_cap = 64;
-                size_t child_count = 0;
-                LayoutItem *children = malloc(child_cap * sizeof(LayoutItem));
-                if (children) {
-                    for (size_t k = items[i].node_idx + 1; k < idx->node_count; k++) {
-                        if (idx->nodes[k].parent_idx == items[i].node_idx) {
-                            if (child_count >= child_cap) {
-                                child_cap *= 2;
-                                LayoutItem *grown = realloc(children, child_cap * sizeof(LayoutItem));
-                                if (!grown) break;
-                                children = grown;
-                            }
-                            uint64_t lines = idx->nodes[k].code_lines + idx->nodes[k].comment_lines + idx->nodes[k].blank_lines;
-                            double weight = lines > 0 ? (double)lines : (idx->nodes[k].bytes > 0 ? (double)idx->nodes[k].bytes * 0.05 : 1.0);
-                            children[child_count].node_idx = (uint32_t)k;
-                            children[child_count].weight = weight;
-                            child_count++;
-                        }
-                    }
-                    if (child_count > 0) {
-                        qsort(children, child_count, sizeof(LayoutItem), cmp_layout_item_desc);
-                        slice_and_dice(idx, children, child_count, inner_x, inner_y, inner_w, inner_h, depth + 1);
-                    }
-                    free(children);
-                }
+        size_t row_end = pos + 1;
+        double row_sum = items[pos].weight;
+        double best_aspect = worst_aspect(&items[pos], 1, row_sum, side);
+
+        while (row_end < count) {
+            double next_sum = row_sum + items[row_end].weight;
+            double next_aspect = worst_aspect(&items[pos], row_end - pos + 1, next_sum, side);
+            if (next_aspect <= best_aspect) {
+                best_aspect = next_aspect;
+                row_sum = next_sum;
+                row_end++;
+            } else {
+                break;
             }
         }
+
+        float strip_thickness = (float)(row_sum / side);
+        if (vertical_strip) {
+            if (strip_thickness > cw) strip_thickness = cw;
+            float cursor_y = cy;
+            for (size_t i = pos; i < row_end; i++) {
+                float item_h = (i + 1 == row_end) ? (cy + ch - cursor_y) : (float)(items[i].weight / strip_thickness);
+                if (item_h < 0.0f) item_h = 0.0f;
+                FileNode *n = &idx->nodes[items[i].node_idx];
+                n->x = cx;
+                n->y = cursor_y;
+                n->w = strip_thickness;
+                n->h = item_h;
+                cursor_y += item_h;
+                if (n->is_dir) {
+                    layout_node_children(idx, items[i].node_idx, n->x, n->y, n->w, n->h);
+                }
+            }
+            cx += strip_thickness;
+            cw -= strip_thickness;
+        } else {
+            if (strip_thickness > ch) strip_thickness = ch;
+            float cursor_x = cx;
+            for (size_t i = pos; i < row_end; i++) {
+                float item_w = (i + 1 == row_end) ? (cx + cw - cursor_x) : (float)(items[i].weight / strip_thickness);
+                if (item_w < 0.0f) item_w = 0.0f;
+                FileNode *n = &idx->nodes[items[i].node_idx];
+                n->x = cursor_x;
+                n->y = cy;
+                n->w = item_w;
+                n->h = strip_thickness;
+                cursor_x += item_w;
+                if (n->is_dir) {
+                    layout_node_children(idx, items[i].node_idx, n->x, n->y, n->w, n->h);
+                }
+            }
+            cy += strip_thickness;
+            ch -= strip_thickness;
+        }
+
+        pos = row_end;
     }
+}
+
+static void layout_node_children(ProjectIndex *idx, uint32_t parent_idx, float x, float y, float w, float h) {
+    if (w <= 4.0f || h <= 4.0f) return;
+
+    float header_h = (parent_idx == 0) ? 0.0f : (h > 22.0f ? 17.0f : 0.0f);
+    float pad = 2.0f;
+    float inner_x = x + pad;
+    float inner_y = y + header_h + pad;
+    float inner_w = w - pad * 2.0f;
+    float inner_h = h - header_h - pad * 2.0f;
+
+    if (inner_w <= 2.0f || inner_h <= 2.0f) return;
+
+    size_t cap = 64;
+    size_t count = 0;
+    LayoutItem *items = malloc(cap * sizeof(LayoutItem));
+    if (!items) return;
+
+    for (size_t k = parent_idx + 1; k < idx->node_count; k++) {
+        if (idx->nodes[k].parent_idx == parent_idx) {
+            if (count >= cap) {
+                cap *= 2;
+                LayoutItem *grown = realloc(items, cap * sizeof(LayoutItem));
+                if (!grown) break;
+                items = grown;
+            }
+            uint64_t lines = idx->nodes[k].code_lines + idx->nodes[k].comment_lines + idx->nodes[k].blank_lines;
+            double weight = lines > 0 ? (double)lines : (idx->nodes[k].bytes > 0 ? (double)idx->nodes[k].bytes * 0.04 : 1.0);
+            items[count].node_idx = (uint32_t)k;
+            items[count].weight = weight;
+            count++;
+        }
+    }
+
+    if (count > 0) {
+        qsort(items, count, sizeof(LayoutItem), cmp_layout_item_desc);
+        squarify_items(idx, items, count, inner_x, inner_y, inner_w, inner_h);
+    }
+
+    free(items);
 }
 
 void project_compute_layout(ProjectIndex *idx, float width, float height) {
@@ -95,33 +168,8 @@ void project_compute_layout(ProjectIndex *idx, float width, float height) {
     idx->nodes[0].w = width;
     idx->nodes[0].h = height;
 
-    size_t root_cap = 64;
-    size_t root_count = 0;
-    LayoutItem *root_items = malloc(root_cap * sizeof(LayoutItem));
-    if (!root_items) return;
+    layout_node_children(idx, 0, 0.0f, 0.0f, width, height);
 
-    for (size_t i = 1; i < idx->node_count; i++) {
-        if (idx->nodes[i].parent_idx == 0) {
-            if (root_count >= root_cap) {
-                root_cap *= 2;
-                LayoutItem *grown = realloc(root_items, root_cap * sizeof(LayoutItem));
-                if (!grown) break;
-                root_items = grown;
-            }
-            uint64_t lines = idx->nodes[i].code_lines + idx->nodes[i].comment_lines + idx->nodes[i].blank_lines;
-            double weight = lines > 0 ? (double)lines : (idx->nodes[i].bytes > 0 ? (double)idx->nodes[i].bytes * 0.05 : 1.0);
-            root_items[root_count].node_idx = (uint32_t)i;
-            root_items[root_count].weight = weight;
-            root_count++;
-        }
-    }
-
-    if (root_count > 0) {
-        qsort(root_items, root_count, sizeof(LayoutItem), cmp_layout_item_desc);
-        slice_and_dice(idx, root_items, root_count, 2.0f, 2.0f, width - 4.0f, height - 4.0f, 0);
-    }
-
-    free(root_items);
     idx->telemetry.layout_ms = now_ms() - t0;
     idx->telemetry.total_ms += idx->telemetry.layout_ms;
 }

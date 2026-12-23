@@ -313,7 +313,7 @@ let fps = if panel_state.cpu_frame_ms > 0.001 {
 };
 egui::Frame::new()
 .fill(Color32::from_rgb(0x13, 0x14, 0x28))
-.stroke(Stroke::new(1.0, Color32::from_rgb(0x28, 0x2A, 0x46)))
+.stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x28, 0x2A, 0x46)))
 .inner_margin(6.0)
 .corner_radius(1.0)
 .show(ui, |ui| {
