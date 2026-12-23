@@ -1,4 +1,4 @@
-use crate::camera3d::{fit_distance, OrbitCamera};
+use crate::camera3d::{fit_distance, key_translation, wrap_angle, OrbitCamera};
 use crate::colormode::ColorMode;
 use crate::ffi::{FileNode, LangStats};
 use crate::lod::DrawStats;
@@ -11,8 +11,6 @@ pub use crate::source::cached_lines;
 
 pub const DEFAULT_YAW: f32 = 0.65;
 pub const DEFAULT_PITCH: f32 = 0.75;
-pub const MIN_PITCH: f32 = 0.18;
-pub const MAX_PITCH: f32 = 1.45;
 const MIN_CAM_DISTANCE: f32 = 35.0;
 const MAX_CAM_DISTANCE: f32 = 25_000.0;
 
@@ -112,18 +110,12 @@ impl ViewportState {
     }
 
     pub fn reset_view(&mut self) {
-        self.zoom = 1.0;
-        self.target_zoom = 1.0;
-        self.pan = Vec2::ZERO;
-        self.target_pan = Vec2::ZERO;
-        self.yaw = DEFAULT_YAW;
-        self.pitch = DEFAULT_PITCH;
-        self.target_yaw = DEFAULT_YAW;
-        self.target_pitch = DEFAULT_PITCH;
-        self.cam_distance = 0.0;
-        self.target_distance = 0.0;
-        self.cam_target = Vec2::ZERO;
-        self.target_cam_target = Vec2::ZERO;
+        self.zoom = 1.0; self.target_zoom = 1.0;
+        self.pan = Vec2::ZERO; self.target_pan = Vec2::ZERO;
+        self.yaw = DEFAULT_YAW; self.pitch = DEFAULT_PITCH;
+        self.target_yaw = DEFAULT_YAW; self.target_pitch = DEFAULT_PITCH;
+        self.cam_distance = 0.0; self.target_distance = 0.0;
+        self.cam_target = Vec2::ZERO; self.target_cam_target = Vec2::ZERO;
     }
 }
 
@@ -187,8 +179,8 @@ pub fn draw_code_canvas(
             || (response.hovered() && (middle_down || secondary_down)));
     let pointer_delta = ui.input(|i| i.pointer.delta());
     if orbit_active {
-        state.target_yaw += pointer_delta.x * 0.0075;
-        state.target_pitch = (state.target_pitch - pointer_delta.y * 0.006).clamp(MIN_PITCH, MAX_PITCH);
+        state.target_yaw = wrap_angle(state.target_yaw + pointer_delta.x * 0.0075);
+        state.target_pitch = wrap_angle(state.target_pitch - pointer_delta.y * 0.006);
         ui.ctx().request_repaint();
     } else if primary_drag {
         let delta = response.drag_delta();
@@ -232,6 +224,13 @@ pub fn draw_code_canvas(
     }
 
     let dt = ui.input(|i| i.stable_dt).clamp(0.001, 0.05);
+    if is_3d {
+        let key_move = key_translation(ui, state.yaw, state.target_distance, dt);
+        if key_move.length_sq() > 0.0 {
+            state.target_cam_target += key_move;
+            ui.ctx().request_repaint();
+        }
+    }
     let lerp_t = 1.0 - (-24.0 * dt).exp();
     let mut animating = false;
     if (state.zoom - state.target_zoom).abs() > 0.0003

@@ -1,4 +1,38 @@
-use egui::{Pos2, Rect, Vec2};
+use egui::{Pos2, Rect, Ui, Vec2};
+
+pub fn wrap_angle(angle: f32) -> f32 {
+    let two_pi = std::f32::consts::TAU;
+    (angle + std::f32::consts::PI).rem_euclid(two_pi) - std::f32::consts::PI
+}
+
+pub fn key_translation(ui: &Ui, yaw: f32, distance: f32, dt: f32) -> Vec2 {
+    if ui.ctx().wants_keyboard_input() {
+        return Vec2::ZERO;
+    }
+    let mut dir = Vec2::ZERO;
+    ui.input(|i| {
+        if i.key_down(egui::Key::W) || i.key_down(egui::Key::ArrowUp) {
+            dir.y += 1.0;
+        }
+        if i.key_down(egui::Key::S) || i.key_down(egui::Key::ArrowDown) {
+            dir.y -= 1.0;
+        }
+        if i.key_down(egui::Key::A) || i.key_down(egui::Key::ArrowLeft) {
+            dir.x -= 1.0;
+        }
+        if i.key_down(egui::Key::D) || i.key_down(egui::Key::ArrowRight) {
+            dir.x += 1.0;
+        }
+    });
+    if dir.length_sq() <= 0.0 {
+        return Vec2::ZERO;
+    }
+    let norm = dir.normalized();
+    let speed = (distance * 0.85).max(30.0);
+    let forward = Vec2::new(-yaw.sin(), -yaw.cos());
+    let right = Vec2::new(yaw.cos(), -yaw.sin());
+    (forward * norm.y + right * norm.x) * speed * dt
+}
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [

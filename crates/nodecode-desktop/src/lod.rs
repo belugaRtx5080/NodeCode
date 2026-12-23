@@ -1,5 +1,6 @@
 use crate::ffi::FileNode;
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect};
+use egui::epaint::TextShape;
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Vec2};
 
 pub const FONT_CHAR_RATIO: f32 = 0.60;
 pub const MIN_VISIBLE_PX: f32 = 3.0;
@@ -153,6 +154,25 @@ pub fn draw_code_rect(
     draw_text(painter, target_rect, content, lines, rows, line_h, stats);
 }
 
+fn draw_surface_text(
+    painter: &Painter,
+    anchor: Pos2,
+    angle: f32,
+    text: String,
+    font: FontId,
+    color: Color32,
+) {
+    let galley = painter.layout_no_wrap(text, font, color);
+    let h = galley.size().y;
+    let ca = angle.cos();
+    let sa = angle.sin();
+    let offset = Vec2::new(sa * h * 0.5, -ca * h * 0.5);
+    let pos = anchor + offset;
+    painter.add(Shape::Text(
+        TextShape::new(pos, galley, color).with_angle(angle),
+    ));
+}
+
 pub fn draw_code_quad<F>(
     painter: &Painter,
     bounds: Rect,
@@ -179,32 +199,58 @@ pub fn draw_code_quad<F>(
     let clipped = painter.with_clip_rect(clip);
     let rows = rows_for(node, lines) as f32;
     let cols = cols_for(node, lines) as f32;
-    let line_h = approx_h / rows.max(1.0);
+    let u0 = project(0.0, 0.5);
+    let u1 = project(1.0, 0.5);
+    let v0 = project(0.5, 0.0);
+    let v1 = project(0.5, 1.0);
+    let face_w = match (u0, u1) {
+        (Some(a), Some(b)) => (b - a).length(),
+        _ => approx_w,
+    }
+    .max(1.0);
+    let face_h = match (v0, v1) {
+        (Some(a), Some(b)) => (b - a).length(),
+        _ => approx_h,
+    }
+    .max(1.0);
+    let line_h = face_h / rows.max(1.0);
     let digits = (rows.max(1.0).ceil() as u64).to_string().len() as f32;
     let gutter_cols = digits + 1.4;
-    let char_w = approx_w / (cols + gutter_cols).max(1.0);
-    let gutter_frac = (gutter_cols * char_w / approx_w).clamp(0.0, 1.0);
+    let char_w = face_w / (cols + gutter_cols).max(1.0);
+    let gutter_frac = (gutter_cols * char_w / face_w).clamp(0.0, 1.0);
     let font_size = (line_h * 0.84).min(char_w / FONT_CHAR_RATIO).max(0.5);
     let font = FontId::monospace(font_size);
     let num_font = FontId::monospace((font_size * 0.86).max(0.5));
     let max_chars = cols.max(1.0) as usize;
     for (i, line) in lines.iter().enumerate() {
-        let v = (i as f32 + 0.5) / rows;
-        if let Some(num_pos) = project(gutter_frac * 0.9, v) {
-            clipped.text(
+        let v = (i as f32 + 0.5) / rows.max(1.0);
+        if let (Some(num_pos), Some(dir_pos)) = (
+            project(gutter_frac * 0.88, v),
+            project((gutter_frac * 0.88 + 0.04).min(1.0), v),
+        ) {
+            let d = dir_pos - num_pos;
+            let angle = d.y.atan2(d.x);
+            draw_surface_text(
+                &clipped,
                 num_pos,
-                Align2::RIGHT_CENTER,
+                angle,
                 format!("{}", i + 1),
                 num_font.clone(),
                 Color32::from_rgb(0x55, 0x5A, 0x68),
             );
         }
-        if let Some(origin) = project(gutter_frac, v) {
+        if let (Some(origin), Some(dir_pos)) = (
+            project(gutter_frac, v),
+            project((gutter_frac + 0.04).min(1.0), v),
+        ) {
+            let d = dir_pos - origin;
+            let angle = d.y.atan2(d.x);
             let visible: String = line.chars().take(max_chars).collect();
             if !visible.trim().is_empty() {
-                clipped.text(
+                draw_surface_text(
+                    &clipped,
                     origin,
-                    Align2::LEFT_CENTER,
+                    angle,
                     visible,
                     font.clone(),
                     syntax_color(line),

@@ -96,7 +96,7 @@ impl eframe::App for NodeCodeApp {
                 )
                 .show(ctx, |ui| {
                     ui.horizontal_centered(|ui| {
-                        ui.label(RichText::new("NODECODE v0.7.2").monospace().size(11.0).color(TEXT_MUTED));
+                        ui.label(RichText::new("NODECODE v0.8.0").monospace().size(11.0).color(TEXT_MUTED));
                         if subtle_button(ui, "[ 2D ]", !self.viewport.is_3d).clicked() { self.viewport.is_3d = false; }
                         if subtle_button(ui, "[ 3D ]", self.viewport.is_3d).clicked() { self.viewport.is_3d = true; }
                         if subtle_button(ui, "[ Reset ]", false).clicked() { self.viewport.reset_view(); }
@@ -243,7 +243,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v0.7.2")
+            .with_title("NodeCode v0.8.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

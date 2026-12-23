@@ -1,7 +1,7 @@
 use crate::camera3d::OrbitCamera;
 use crate::colormode::{dir_tile_palette, file_tile_palette, ColorMode};
 use crate::ffi::{fmt_u64_spaced, FileNode};
-use crate::lod::{draw_code_quad, DrawStats};
+use crate::lod::{draw_code_quad, DrawStats, MIN_VISIBLE_PX};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke};
 
 pub struct DirGeom {
@@ -196,6 +196,9 @@ pub fn draw_file_block(
         stroke_col
     };
     draw_quad(painter, g.top, top_fill, Stroke::new(1.0_f32, top_stroke));
+    if g.top_bounds.width() < MIN_VISIBLE_PX * 2.0 || g.top_bounds.height() < MIN_VISIBLE_PX * 2.0 {
+        return;
+    }
     let edge_u = ((g.top[1] - g.top[0]).length() + (g.top[2] - g.top[3]).length()) * 0.5;
     let edge_v = ((g.top[3] - g.top[0]).length() + (g.top[2] - g.top[1]).length()) * 0.5;
     let project = |u: f32, v: f32| {
