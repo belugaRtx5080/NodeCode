@@ -21,7 +21,7 @@ pub fn draw_breadcrumbs(ui: &mut Ui, nodes: &[FileNode], state: &mut ViewportSta
         .stroke(Stroke::new(1.0_f32, BORDER))
         .inner_margin(Margin::symmetric(8, 2))
         .show(ui, |ui| {
-            ui.horizontal_centered(|ui| {
+            ui.horizontal(|ui| {
                 if subtle_button(ui, "[ .. ]", false).clicked() {
                     step_up_dir(state, nodes, viewport_size);
                 }

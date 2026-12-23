@@ -41,6 +41,7 @@ pub struct ViewportState {
     pub focused_dir_idx: usize,
     pub color_mode: ColorMode,
     pub scroll_tree_to_selected: bool,
+    pub rendered_3d: bool,
 }
 
 impl Default for ViewportState {
@@ -70,6 +71,7 @@ impl Default for ViewportState {
             focused_dir_idx: 0,
             color_mode: ColorMode::Lang,
             scroll_tree_to_selected: false,
+            rendered_3d: false,
         }
     }
 }
@@ -131,21 +133,45 @@ pub fn draw_code_canvas(
     langs: &[LangStats],
     state: &mut ViewportState,
 ) {
-    let available = ui.available_size();
+    let available = ui.available_size().max(Vec2::ZERO);
+    if available.x <= 1.0 || available.y <= 1.0 {
+        state.visible_elements = 0;
+        state.code_strips = 0;
+        state.text_lines = 0;
+        return;
+    }
     let (response, painter) = ui.allocate_painter(available, Sense::click_and_drag());
     let rect = response.rect;
     painter.rect_filled(rect, 0.0, BG_VIEWPORT);
 
     let is_3d = state.is_3d;
+    let mode_switched = state.rendered_3d != is_3d;
+    state.rendered_3d = is_3d;
+    let focused = state.focused_dir_idx;
+    if mode_switched && focused > 0 && focused < nodes.len() {
+        if is_3d {
+            state.focus_node_3d(&nodes[focused], available);
+            state.cam_distance = state.target_distance;
+            state.cam_target = state.target_cam_target;
+        } else {
+            state.focus_node(&nodes[focused], available);
+        }
+    }
     let layout_w = nodes.first().map(|n| n.w).unwrap_or(available.x).max(64.0);
     let layout_h = nodes.first().map(|n| n.h).unwrap_or(available.y).max(64.0);
     if is_3d && state.target_distance <= 0.0 {
-        let center = Vec2::new(layout_w * 0.5, layout_h * 0.5);
-        let fit = fit_distance(layout_w, layout_h, rect);
-        state.cam_target = center;
-        state.target_cam_target = center;
-        state.cam_distance = fit;
-        state.target_distance = fit;
+        if focused > 0 && focused < nodes.len() {
+            state.focus_node_3d(&nodes[focused], available);
+            state.cam_distance = state.target_distance;
+            state.cam_target = state.target_cam_target;
+        } else {
+            let center = Vec2::new(layout_w * 0.5, layout_h * 0.5);
+            let fit = fit_distance(layout_w, layout_h, rect);
+            state.cam_target = center;
+            state.target_cam_target = center;
+            state.cam_distance = fit;
+            state.target_distance = fit;
+        }
     }
 
     let primary_drag = response.dragged_by(PointerButton::Primary);

@@ -21,7 +21,7 @@ mod tiles;
 use canvas::{draw_code_canvas, ViewportState};
 use colormode::ColorMode;
 use eframe::egui;
-use egui::{RichText, Stroke};
+use egui::{RichText, Stroke, Vec2};
 use ffi::{fmt_mb_spaced, fmt_ms_spaced, fmt_u64_spaced, now_ms, ProjectIndex};
 use panels::{draw_left_file_navigator, draw_right_metrics_panel, UiPanelsState};
 use profiler::ProfilerState;
@@ -64,6 +64,7 @@ impl NodeCodeApp {
         self.panels.new_path_input = path.clone();
         self.viewport.file_cache.clear();
         self.viewport.reset_view();
+        self.viewport.last_layout_size = Vec2::ZERO;
         self.viewport.focused_dir_idx = 0;
         self.viewport.selected_node = None;
         self.viewport.scroll_tree_to_selected = false;
@@ -95,7 +96,7 @@ impl eframe::App for NodeCodeApp {
                 )
                 .show(ctx, |ui| {
                     ui.horizontal_centered(|ui| {
-                        ui.label(RichText::new("NODECODE v0.7.0").monospace().size(11.0).color(TEXT_MUTED));
+                        ui.label(RichText::new("NODECODE v0.7.1").monospace().size(11.0).color(TEXT_MUTED));
                         if subtle_button(ui, "[ 2D ]", !self.viewport.is_3d).clicked() { self.viewport.is_3d = false; }
                         if subtle_button(ui, "[ 3D ]", self.viewport.is_3d).clicked() { self.viewport.is_3d = true; }
                         if subtle_button(ui, "[ Reset ]", false).clicked() { self.viewport.reset_view(); }
@@ -205,11 +206,17 @@ impl eframe::App for NodeCodeApp {
                 .show(ctx, |ui| {
                     breadcrumbs::draw_breadcrumbs(ui, idx.nodes_slice(), &mut self.viewport);
                     let avail = ui.available_size();
-                    if (avail - self.viewport.last_layout_size).length() > 4.0
-                        && idx.node_count > 0
-                    {
-                        idx.compute_layout(avail.x, avail.y);
-                        self.viewport.last_layout_size = avail;
+                    if idx.node_count > 0 && avail.x > 16.0 && avail.y > 16.0 {
+                        if (avail - self.viewport.last_layout_size).length() > 4.0 {
+                            idx.compute_layout(avail.x, avail.y);
+                            self.viewport.last_layout_size = avail;
+                            let focused = self.viewport.focused_dir_idx;
+                            if focused > 0 {
+                                if let Some(node) = idx.nodes_slice().get(focused) {
+                                    self.viewport.focus_node(node, avail);
+                                }
+                            }
+                        }
                     }
                     let langs_copy = idx.langs;
                     let lang_count = idx.lang_count;
@@ -236,7 +243,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v0.7.0")
+            .with_title("NodeCode v0.7.1")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

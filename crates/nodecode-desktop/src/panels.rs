@@ -119,12 +119,16 @@ pub fn draw_left_file_navigator(
             if response.clicked() {
                 viewport.selected_node = Some(idx);
                 viewport.scroll_tree_to_selected = false;
-                if node.is_dir {
-                    viewport.focused_dir_idx = idx;
+                let focus_idx = if node.is_dir {
+                    idx
                 } else if node.parent_idx != u32::MAX && (node.parent_idx as usize) < nodes.len() {
-                    viewport.focused_dir_idx = node.parent_idx as usize;
-                }
-                viewport.focus_node(node, viewport.last_layout_size);
+                    node.parent_idx as usize
+                } else {
+                    0
+                };
+                viewport.focused_dir_idx = focus_idx;
+                let focus_node = nodes.get(focus_idx).copied().unwrap_or(*node);
+                viewport.focus_node(&focus_node, viewport.last_layout_size);
             }
         }
     });
