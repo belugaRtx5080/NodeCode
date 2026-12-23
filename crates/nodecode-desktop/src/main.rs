@@ -4,6 +4,8 @@ mod blocks3d;
 mod breadcrumbs;
 mod canvas;
 mod colormode;
+mod compare;
+mod compare_view;
 mod ffi;
 mod lod;
 mod navigation;
@@ -36,6 +38,7 @@ struct NodeCodeApp {
     viewport: ViewportState,
     panels: UiPanelsState,
     profiler: ProfilerState,
+    compare: compare::CompareState,
     window_init_ms: f64,
     scan_started_ms: f64,
 }
@@ -51,6 +54,7 @@ impl NodeCodeApp {
             viewport: ViewportState::default(),
             panels: UiPanelsState::default(),
             profiler: ProfilerState::new(),
+            compare: compare::CompareState::default(),
             window_init_ms,
             scan_started_ms: 0.0,
         };
@@ -96,15 +100,18 @@ impl eframe::App for NodeCodeApp {
                 )
                 .show(ctx, |ui| {
                     ui.horizontal_centered(|ui| {
-                        ui.label(RichText::new("NODECODE v0.8.0").monospace().size(11.0).color(TEXT_MUTED));
-                        if subtle_button(ui, "[ 2D ]", !self.viewport.is_3d).clicked() { self.viewport.is_3d = false; }
-                        if subtle_button(ui, "[ 3D ]", self.viewport.is_3d).clicked() { self.viewport.is_3d = true; }
-                        if subtle_button(ui, "[ Reset ]", false).clicked() { self.viewport.reset_view(); }
+                        ui.label(RichText::new("NODECODE v0.9.0").monospace().size(11.0).color(TEXT_MUTED));
+                        if subtle_button(ui, "[ 2D ]", !self.viewport.is_3d).clicked() { self.viewport.is_3d = false; self.compare.set_3d(false); }
+                        if subtle_button(ui, "[ 3D ]", self.viewport.is_3d).clicked() { self.viewport.is_3d = true; self.compare.set_3d(true); }
+                        if subtle_button(ui, "[ Reset ]", false).clicked() { self.viewport.reset_view(); self.compare.reset(); }
                         for mode in ColorMode::ALL {
                             let label = format!("[ {} ]", mode.label());
                             if subtle_button(ui, &label, self.viewport.color_mode == mode).clicked() {
                                 self.viewport.color_mode = mode;
                             }
+                        }
+                        if subtle_button(ui, "[ Compare ]", self.compare.active).clicked() {
+                            self.compare.toggle(&self.panels.active_path);
                         }
                         ui.add(egui::TextEdit::singleline(&mut self.viewport.search_query)
                             .hint_text("Filter...").desired_width(120.0).font(egui::TextStyle::Monospace));
@@ -183,27 +190,39 @@ impl eframe::App for NodeCodeApp {
                 .fill(BG_PANEL)
                 .stroke(Stroke::new(1.0_f32, BORDER))
                 .inner_margin(egui::Margin::symmetric(8, 6));
+            let left_w = if self.compare.active { 360.0 } else { 230.0 };
+            let left_max = if self.compare.active { 520.0 } else { 360.0 };
             egui::SidePanel::left("left_file_navigator")
-                .default_width(230.0)
+                .default_width(left_w)
                 .min_width(180.0)
-                .max_width(360.0)
+                .max_width(left_max)
                 .resizable(true)
                 .frame(panel_frame)
                 .show(ctx, |ui| {
-                    draw_left_file_navigator(ui, &idx, &mut self.panels, &mut self.viewport, &mut pending_scan);
+                    if self.compare.active {
+                        compare::draw_compare_sidebar(ui, &mut self.compare, &self.panels.active_path);
+                    } else {
+                        draw_left_file_navigator(ui, &idx, &mut self.panels, &mut self.viewport, &mut pending_scan);
+                    }
                 });
-            egui::SidePanel::right("right_metrics_panel")
-                .default_width(260.0)
-                .min_width(220.0)
-                .max_width(400.0)
-                .resizable(true)
-                .frame(panel_frame)
-                .show(ctx, |ui| {
-                    draw_right_metrics_panel(ui, &idx, &mut self.panels, &self.viewport, &self.profiler);
-                });
+            if !self.compare.active {
+                egui::SidePanel::right("right_metrics_panel")
+                    .default_width(260.0)
+                    .min_width(220.0)
+                    .max_width(400.0)
+                    .resizable(true)
+                    .frame(panel_frame)
+                    .show(ctx, |ui| {
+                        draw_right_metrics_panel(ui, &idx, &mut self.panels, &self.viewport, &self.profiler);
+                    });
+            }
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE.fill(BG_VIEWPORT))
                 .show(ctx, |ui| {
+                    if self.compare.active {
+                        compare_view::draw_compare_center(ui, &mut self.compare);
+                        return;
+                    }
                     breadcrumbs::draw_breadcrumbs(ui, idx.nodes_slice(), &mut self.viewport);
                     let avail = ui.available_size();
                     if idx.node_count > 0 && avail.x > 16.0 && avail.y > 16.0 {
@@ -243,7 +262,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v0.8.0")
+            .with_title("NodeCode v0.9.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };
