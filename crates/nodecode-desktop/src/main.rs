@@ -8,7 +8,9 @@ mod panels;
 mod profiler;
 mod profiler_overlay;
 mod profiler_widgets;
+mod render2d;
 mod render3d;
+mod source;
 mod theme;
 mod tiles;
 

@@ -1,5 +1,5 @@
 use crate::blocks3d::{
-    draw_dir_floor, draw_file_block, extrude_height, project_quad, quad_bounds, DirGeom, FileGeom,
+    draw_dir_floor, draw_file_block, extrusion_h, project_quad, quad_bounds, DirGeom, FileGeom,
 };
 use crate::camera3d::OrbitCamera;
 use crate::canvas::{cached_lines, ViewportState};
@@ -45,39 +45,31 @@ pub fn draw_scene_3d(
             continue;
         }
         let x0 = node.x;
-        let y0 = node.y;
+        let z0 = node.y;
         let x1 = node.x + node.w;
-        let y1 = node.y + node.h;
+        let z1 = node.y + node.h;
         if node.is_dir {
-            if let Some((quad, depth)) = project_quad(cam, x0, y0, x1, y1, 0.0) {
+            if let Some(quad) = project_quad(cam, x0, z0, x1, z1, 0.0) {
                 let bounds = quad_bounds(&quad);
                 if viewport.intersects(bounds) {
-                    dirs.push(DirGeom {
-                        idx,
-                        depth,
-                        quad,
-                        bounds,
-                    });
+                    dirs.push(DirGeom { idx, quad, bounds });
                 }
             }
         } else {
-            let height = extrude_height(node);
-            if let (Some((base, d0)), Some((top, d1))) = (
-                project_quad(cam, x0, y0, x1, y1, 0.0),
-                project_quad(cam, x0, y0, x1, y1, height),
+            let height = extrusion_h(node);
+            if let (Some(base), Some(top)) = (
+                project_quad(cam, x0, z0, x1, z1, 0.0),
+                project_quad(cam, x0, z0, x1, z1, height),
             ) {
                 let mid_x = node.x + node.w * 0.5;
-                let mid_y = node.y + node.h * 0.5;
-                let depth = cam
-                    .project(mid_x, mid_y, height * 0.5)
-                    .map(|(_, d)| d)
-                    .unwrap_or((d0 + d1) * 0.5);
+                let mid_z = node.y + node.h * 0.5;
+                let distance = cam.distance_to(mid_x, height * 0.5, mid_z);
                 let top_bounds = quad_bounds(&top);
                 let bounds = quad_bounds(&base).union(top_bounds);
                 if viewport.intersects(bounds) {
                     files.push(FileGeom {
                         idx,
-                        depth,
+                        distance,
                         base,
                         top,
                         bounds,
@@ -88,42 +80,42 @@ pub fn draw_scene_3d(
             }
         }
     }
-    dirs.sort_by(|a, b| b.depth.partial_cmp(&a.depth).unwrap_or(Ordering::Equal));
-    files.sort_by(|a, b| b.depth.partial_cmp(&a.depth).unwrap_or(Ordering::Equal));
+    dirs.sort_by_key(|d| d.idx);
+    files.sort_by(|a, b| b.distance.partial_cmp(&a.distance).unwrap_or(Ordering::Equal));
 
     let mut hovered_idx: Option<usize> = None;
     let mut clicked_idx: Option<usize> = None;
     let mut double_idx: Option<usize> = None;
-    for g in &dirs {
+    for g in files.iter().rev() {
         if let Some(hp) = hover_pos {
-            if point_in_quad(hp, &g.quad) {
+            if hovered_idx.is_none() && g.bounds.contains(hp) {
                 hovered_idx = Some(g.idx);
             }
         }
         if let Some(cp) = click_pos {
-            if point_in_quad(cp, &g.quad) {
+            if clicked_idx.is_none() && g.bounds.contains(cp) {
                 clicked_idx = Some(g.idx);
             }
         }
         if let Some(dp) = double_click_pos {
-            if point_in_quad(dp, &g.quad) {
+            if double_idx.is_none() && g.bounds.contains(dp) {
                 double_idx = Some(g.idx);
             }
         }
     }
-    for g in &files {
+    for g in dirs.iter().rev() {
         if let Some(hp) = hover_pos {
-            if g.bounds.contains(hp) {
+            if hovered_idx.is_none() && point_in_quad(hp, &g.quad) {
                 hovered_idx = Some(g.idx);
             }
         }
         if let Some(cp) = click_pos {
-            if g.bounds.contains(cp) {
+            if clicked_idx.is_none() && point_in_quad(cp, &g.quad) {
                 clicked_idx = Some(g.idx);
             }
         }
         if let Some(dp) = double_click_pos {
-            if g.bounds.contains(dp) {
+            if double_idx.is_none() && point_in_quad(dp, &g.quad) {
                 double_idx = Some(g.idx);
             }
         }

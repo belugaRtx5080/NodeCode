@@ -6,14 +6,13 @@ use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke};
 
 pub struct DirGeom {
     pub idx: usize,
-    pub depth: f32,
     pub quad: [Pos2; 4],
     pub bounds: Rect,
 }
 
 pub struct FileGeom {
     pub idx: usize,
-    pub depth: f32,
+    pub distance: f32,
     pub base: [Pos2; 4],
     pub top: [Pos2; 4],
     pub bounds: Rect,
@@ -28,25 +27,22 @@ pub fn quad_bounds(q: &[Pos2; 4]) -> Rect {
 pub fn project_quad(
     cam: &OrbitCamera,
     x0: f32,
-    y0: f32,
+    z0: f32,
     x1: f32,
-    y1: f32,
-    z: f32,
-) -> Option<([Pos2; 4], f32)> {
-    let xy = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+    z1: f32,
+    height: f32,
+) -> Option<[Pos2; 4]> {
+    let corners = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)];
     let mut out = [Pos2::ZERO; 4];
-    let mut depth_sum = 0.0f32;
-    for (i, (x, y)) in xy.iter().enumerate() {
-        let (p, d) = cam.project(*x, *y, z)?;
+    for (i, (x, z)) in corners.iter().enumerate() {
+        let (p, _) = cam.project(*x, height, *z)?;
         out[i] = p;
-        depth_sum += d;
     }
-    Some((out, depth_sum * 0.25))
+    Some(out)
 }
 
-pub fn extrude_height(node: &FileNode) -> f32 {
-    let lines = node.code_lines + node.comment_lines + node.blank_lines;
-    ((lines as f32).sqrt() * 2.2).clamp(6.0, 84.0)
+pub fn extrusion_h(node: &FileNode) -> f32 {
+    ((node.code_lines as f32).sqrt() * 2.2).clamp(4.0, 96.0)
 }
 
 fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -121,22 +117,50 @@ pub fn draw_file_block(
     stats: &mut DrawStats,
 ) {
     let (fill, stroke_col) = tile_palette(lang_name, selected, hovered, matches_search, has_search);
-    let side_x = blend(fill, Color32::from_rgb(0x0A, 0x0B, 0x0F), 0.42);
-    let side_y = blend(fill, Color32::from_rgb(0x0A, 0x0B, 0x0F), 0.28);
-    let edge = Stroke::new(0.8_f32, Color32::from_rgb(0x20, 0x23, 0x2C));
-    if cam.visible_side(-1.0, 0.0) {
-        draw_quad(painter, [g.top[0], g.top[3], g.base[3], g.base[0]], side_x, edge);
+    let wall_base = blend(fill, Color32::from_rgb(0x35, 0x3A, 0x4C), 0.40);
+    let wall_dark = blend(wall_base, Color32::from_rgb(0x07, 0x08, 0x0C), 0.68);
+    let wall_lit = blend(wall_base, Color32::from_rgb(0x60, 0x68, 0x84), 0.20);
+    let light = [-0.38f32, 0.82, -0.43];
+    let shade = |nx: f32, nz: f32| -> Color32 {
+        let diffuse = (nx * light[0] + nz * light[2]).max(0.0);
+        let facing = (nx * cam.cam_dir[0] + nz * cam.cam_dir[2]).max(0.0);
+        let level = (0.26 + 0.48 * diffuse + 0.26 * facing).clamp(0.0, 1.0);
+        blend(wall_dark, wall_lit, level)
+    };
+    let edge = Stroke::new(1.0_f32, Color32::from_rgb(0x1E, 0x21, 0x2B));
+    if cam.visible_face(-1.0, 0.0) {
+        draw_quad(
+            painter,
+            [g.top[0], g.top[3], g.base[3], g.base[0]],
+            shade(-1.0, 0.0),
+            edge,
+        );
     }
-    if cam.visible_side(1.0, 0.0) {
-        draw_quad(painter, [g.top[1], g.base[1], g.base[2], g.top[2]], side_x, edge);
+    if cam.visible_face(1.0, 0.0) {
+        draw_quad(
+            painter,
+            [g.top[1], g.top[2], g.base[2], g.base[1]],
+            shade(1.0, 0.0),
+            edge,
+        );
     }
-    if cam.visible_side(0.0, -1.0) {
-        draw_quad(painter, [g.top[0], g.top[1], g.base[1], g.base[0]], side_y, edge);
+    if cam.visible_face(0.0, -1.0) {
+        draw_quad(
+            painter,
+            [g.top[0], g.top[1], g.base[1], g.base[0]],
+            shade(0.0, -1.0),
+            edge,
+        );
     }
-    if cam.visible_side(0.0, 1.0) {
-        draw_quad(painter, [g.top[3], g.base[3], g.base[2], g.top[2]], side_y, edge);
+    if cam.visible_face(0.0, 1.0) {
+        draw_quad(
+            painter,
+            [g.top[3], g.top[2], g.base[2], g.base[3]],
+            shade(0.0, 1.0),
+            edge,
+        );
     }
-    let top_fill = blend(fill, Color32::from_rgb(0x2A, 0x2D, 0x3A), 0.22);
+    let top_fill = blend(fill, Color32::from_rgb(0x30, 0x34, 0x44), 0.28);
     let top_stroke = if selected {
         Color32::from_rgb(0x7A, 0x82, 0x98)
     } else {
@@ -147,8 +171,8 @@ pub fn draw_file_block(
     let edge_v = ((g.top[3] - g.top[0]).length() + (g.top[2] - g.top[1]).length()) * 0.5;
     let project = |u: f32, v: f32| {
         let wx = node.x + u * node.w;
-        let wy = node.y + v * node.h;
-        cam.project(wx, wy, g.height).map(|(p, _)| p)
+        let wz = node.y + v * node.h;
+        cam.project(wx, g.height, wz).map(|(p, _)| p)
     };
     draw_code_quad(
         painter,

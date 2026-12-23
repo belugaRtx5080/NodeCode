@@ -1,15 +1,19 @@
-use crate::camera3d::OrbitCamera;
+use crate::camera3d::{fit_distance, OrbitCamera};
 use crate::ffi::{FileNode, LangStats};
 use crate::lod::DrawStats;
+use crate::render2d::draw_scene_2d;
 use crate::render3d::draw_scene_3d;
 use crate::theme::BG_VIEWPORT;
-use crate::tiles::{draw_directory_tile, draw_file_tile};
-use egui::{PointerButton, Pos2, Rect, Sense, Ui, Vec2};
+use egui::{PointerButton, Pos2, Sense, Ui, Vec2};
 use std::collections::HashMap;
-use std::io::Read;
+pub use crate::source::cached_lines;
 
-pub const DEFAULT_YAW: f32 = 0.58;
-pub const DEFAULT_PITCH: f32 = 0.92;
+pub const DEFAULT_YAW: f32 = 0.65;
+pub const DEFAULT_PITCH: f32 = 0.75;
+pub const MIN_PITCH: f32 = 0.18;
+pub const MAX_PITCH: f32 = 1.45;
+const MIN_CAM_DISTANCE: f32 = 35.0;
+const MAX_CAM_DISTANCE: f32 = 25_000.0;
 
 pub struct ViewportState {
     pub is_3d: bool,
@@ -27,6 +31,12 @@ pub struct ViewportState {
     pub file_cache: HashMap<String, Vec<String>>,
     pub yaw: f32,
     pub pitch: f32,
+    pub cam_distance: f32,
+    pub cam_target: Vec2,
+    pub target_yaw: f32,
+    pub target_pitch: f32,
+    pub target_distance: f32,
+    pub target_cam_target: Vec2,
 }
 
 impl Default for ViewportState {
@@ -47,12 +57,22 @@ impl Default for ViewportState {
             file_cache: HashMap::new(),
             yaw: DEFAULT_YAW,
             pitch: DEFAULT_PITCH,
+            cam_distance: 0.0,
+            cam_target: Vec2::ZERO,
+            target_yaw: DEFAULT_YAW,
+            target_pitch: DEFAULT_PITCH,
+            target_distance: 0.0,
+            target_cam_target: Vec2::ZERO,
         }
     }
 }
 
 impl ViewportState {
     pub fn focus_node(&mut self, node: &FileNode, viewport_size: Vec2) {
+        if self.is_3d {
+            self.focus_node_3d(node, viewport_size);
+            return;
+        }
         if node.w <= 0.0 || node.h <= 0.0 || viewport_size.x <= 0.0 {
             return;
         }
@@ -65,41 +85,37 @@ impl ViewportState {
         );
     }
 
+    pub fn focus_node_3d(&mut self, node: &FileNode, viewport_size: Vec2) {
+        if node.w <= 0.0 || node.h <= 0.0 || viewport_size.y <= 0.0 {
+            return;
+        }
+        let height = if node.is_dir {
+            0.0
+        } else {
+            crate::blocks3d::extrusion_h(node)
+        };
+        let size = node.w.abs().max(node.h.abs()).max(height).max(24.0);
+        let focal = viewport_size.y.max(1.0) * 0.9;
+        let target_px = (viewport_size.x.min(viewport_size.y) * 0.55).max(1.0);
+        let distance = (size * 1.15 * focal / target_px).clamp(MIN_CAM_DISTANCE, MAX_CAM_DISTANCE);
+        self.target_cam_target = Vec2::new(node.x + node.w * 0.5, node.y + node.h * 0.5);
+        self.target_distance = distance;
+    }
+
     pub fn reset_view(&mut self) {
+        self.zoom = 1.0;
         self.target_zoom = 1.0;
+        self.pan = Vec2::ZERO;
         self.target_pan = Vec2::ZERO;
         self.yaw = DEFAULT_YAW;
         self.pitch = DEFAULT_PITCH;
+        self.target_yaw = DEFAULT_YAW;
+        self.target_pitch = DEFAULT_PITCH;
+        self.cam_distance = 0.0;
+        self.target_distance = 0.0;
+        self.cam_target = Vec2::ZERO;
+        self.target_cam_target = Vec2::ZERO;
     }
-}
-
-fn load_lines(path: &str) -> Vec<String> {
-    match std::fs::File::open(path) {
-        Ok(file) => {
-            let mut limited = file.take(160 * 1024);
-            let mut buf = Vec::new();
-            if limited.read_to_end(&mut buf).is_err() {
-                Vec::new()
-            } else if buf.iter().take(512).any(|b| *b == 0) {
-                Vec::new()
-            } else {
-                String::from_utf8_lossy(&buf)
-                    .lines()
-                    .take(1024)
-                    .map(|l| l.replace('\t', "    "))
-                    .collect()
-            }
-        }
-        Err(_) => Vec::new(),
-    }
-}
-
-pub fn cached_lines<'a>(cache: &'a mut HashMap<String, Vec<String>>, path: &str) -> &'a [String] {
-    if !cache.contains_key(path) {
-        let lines = load_lines(path);
-        cache.insert(path.to_string(), lines);
-    }
-    cache.get(path).map(|v| v.as_slice()).unwrap_or(&[])
 }
 
 pub fn draw_code_canvas(
@@ -114,54 +130,109 @@ pub fn draw_code_canvas(
     painter.rect_filled(rect, 0.0, BG_VIEWPORT);
 
     let is_3d = state.is_3d;
+    let layout_w = nodes.first().map(|n| n.w).unwrap_or(available.x).max(64.0);
+    let layout_h = nodes.first().map(|n| n.h).unwrap_or(available.y).max(64.0);
+    if is_3d && state.target_distance <= 0.0 {
+        let center = Vec2::new(layout_w * 0.5, layout_h * 0.5);
+        let fit = fit_distance(layout_w, layout_h, rect);
+        state.cam_target = center;
+        state.target_cam_target = center;
+        state.cam_distance = fit;
+        state.target_distance = fit;
+    }
+
+    let primary_drag = response.dragged_by(PointerButton::Primary);
+    let middle_drag = response.dragged_by(PointerButton::Middle);
+    let secondary_drag = response.dragged_by(PointerButton::Secondary);
     let alt_down = ui.input(|i| i.modifiers.alt);
     let middle_down = ui.input(|i| i.pointer.button_down(PointerButton::Middle));
-    let primary_drag = response.dragged_by(PointerButton::Primary);
+    let secondary_down = ui.input(|i| i.pointer.button_down(PointerButton::Secondary));
     let orbit_active = is_3d
-        && ((alt_down && primary_drag)
-            || response.dragged_by(PointerButton::Middle)
-            || (response.hovered() && middle_down));
+        && (secondary_drag
+            || middle_drag
+            || (alt_down && primary_drag)
+            || (response.hovered() && (middle_down || secondary_down)));
+    let pointer_delta = ui.input(|i| i.pointer.delta());
     if orbit_active {
-        let delta = ui.input(|i| i.pointer.delta());
-        state.yaw += delta.x * 0.008;
-        state.pitch = (state.pitch - delta.y * 0.006).clamp(0.14, 1.46);
+        state.target_yaw += pointer_delta.x * 0.0075;
+        state.target_pitch = (state.target_pitch - pointer_delta.y * 0.006).clamp(MIN_PITCH, MAX_PITCH);
         ui.ctx().request_repaint();
     } else if primary_drag {
         let delta = response.drag_delta();
-        state.pan += delta;
-        state.target_pan += delta;
-    }
-    if response.secondary_clicked() {
-        state.reset_view();
+        if is_3d {
+            let cam = OrbitCamera::new(rect, state.yaw, state.pitch, state.cam_distance.max(1.0), state.cam_target);
+            state.target_cam_target += cam.pan_delta(delta);
+            ui.ctx().request_repaint();
+        } else {
+            state.pan += delta;
+            state.target_pan += delta;
+        }
     }
     if response.hovered() {
         let scroll = ui.input(|i| i.smooth_scroll_delta.y);
         if scroll.abs() > 0.02 {
-            let factor = (1.0 + scroll * 0.0028).clamp(0.75, 1.35);
-            let old_target = state.target_zoom;
-            let new_target = (old_target * factor).clamp(0.3, 140.0);
-            if let Some(pointer) = ui.input(|i| i.pointer.hover_pos()) {
-                let local_p = pointer - rect.min;
-                state.target_pan =
-                    local_p - (local_p - state.target_pan) * (new_target / old_target);
+            if is_3d {
+                let factor = (1.0 - scroll * 0.0016).clamp(0.72, 1.38);
+                let old_d = state.target_distance.max(1.0);
+                let new_d = (old_d * factor).clamp(MIN_CAM_DISTANCE, MAX_CAM_DISTANCE);
+                let current_d = state.cam_distance.max(1.0);
+                let ratio = new_d / current_d;
+                if let Some(pointer) = ui.input(|i| i.pointer.hover_pos()) {
+                    let pick_cam = OrbitCamera::new(rect, state.yaw, state.pitch, current_d, state.cam_target);
+                    if let Some(ground) = pick_cam.ground_point(pointer) {
+                        state.target_cam_target = ground + (state.cam_target - ground) * ratio;
+                    }
+                }
+                state.target_distance = new_d;
+            } else {
+                let factor = (1.0 + scroll * 0.0028).clamp(0.75, 1.35);
+                let old_target = state.target_zoom;
+                let new_target = (old_target * factor).clamp(0.3, 140.0);
+                if let Some(pointer) = ui.input(|i| i.pointer.hover_pos()) {
+                    let local_p = pointer - rect.min;
+                    state.target_pan =
+                        local_p - (local_p - state.target_pan) * (new_target / old_target);
+                }
+                state.target_zoom = new_target;
             }
-            state.target_zoom = new_target;
         }
     }
+
     let dt = ui.input(|i| i.stable_dt).clamp(0.001, 0.05);
     let lerp_t = 1.0 - (-24.0 * dt).exp();
+    let mut animating = false;
     if (state.zoom - state.target_zoom).abs() > 0.0003
         || (state.pan - state.target_pan).length() > 0.03
     {
         state.zoom += (state.target_zoom - state.zoom) * lerp_t;
         state.pan += (state.target_pan - state.pan) * lerp_t;
-        ui.ctx().request_repaint();
+        animating = true;
     } else {
         state.zoom = state.target_zoom;
         state.pan = state.target_pan;
     }
-    let zoom = state.zoom;
-    let pan = state.pan;
+    if is_3d {
+        let cam_moving = (state.yaw - state.target_yaw).abs() > 0.0002
+            || (state.pitch - state.target_pitch).abs() > 0.0002
+            || (state.cam_distance - state.target_distance).abs() > 0.05
+            || (state.cam_target - state.target_cam_target).length() > 0.03;
+        if cam_moving {
+            state.yaw += (state.target_yaw - state.yaw) * lerp_t;
+            state.pitch += (state.target_pitch - state.pitch) * lerp_t;
+            state.cam_distance += (state.target_distance - state.cam_distance) * lerp_t;
+            state.cam_target += (state.target_cam_target - state.cam_target) * lerp_t;
+            animating = true;
+        } else {
+            state.yaw = state.target_yaw;
+            state.pitch = state.target_pitch;
+            state.cam_distance = state.target_distance;
+            state.cam_target = state.target_cam_target;
+        }
+    }
+    if animating {
+        ui.ctx().request_repaint();
+    }
+
     let hover_pos = ui.input(|i| i.pointer.hover_pos());
     let click_pos = if response.clicked() {
         response.interact_pointer_pos()
@@ -177,106 +248,12 @@ pub fn draw_code_canvas(
     let query_lower = state.search_query.trim().to_lowercase();
     let has_search = !query_lower.is_empty();
     let mut stats = DrawStats::default();
-    let mut focus_target: Option<FileNode> = None;
-    let drawn: usize;
-    if is_3d {
-        let layout_w = nodes.first().map(|n| n.w).unwrap_or(available.x).max(64.0);
-        let layout_h = nodes.first().map(|n| n.h).unwrap_or(available.y).max(64.0);
-        let view_center = rect.center() + pan;
-        let cam = OrbitCamera::new(
-            layout_w, layout_h, view_center, state.yaw, state.pitch, zoom,
-        );
-        let (d3, f3) = draw_scene_3d(
-            &painter,
-            rect,
-            &cam,
-            nodes,
-            langs,
-            state,
-            hover_pos,
-            click_pos,
-            double_click_pos,
-            &query_lower,
-            has_search,
-            &mut stats,
-        );
-        drawn = d3;
-        focus_target = f3;
+    let (drawn, focus_target) = if is_3d {
+        let cam = OrbitCamera::new(rect, state.yaw, state.pitch, state.cam_distance.max(1.0), state.cam_target);
+        draw_scene_3d(&painter, rect, &cam, nodes, langs, state, hover_pos, click_pos, double_click_pos, &query_lower, has_search, &mut stats)
     } else {
-        let mut count = 0usize;
-        for (idx, node) in nodes.iter().enumerate() {
-            if idx == 0 {
-                continue;
-            }
-            let sx = rect.min.x + pan.x + node.x * zoom;
-            let sy = rect.min.y + pan.y + node.y * zoom;
-            let sw = node.w * zoom;
-            let sh = node.h * zoom;
-            if sw < 1.2 || sh < 1.2 {
-                continue;
-            }
-            let node_rect = Rect::from_min_size(Pos2::new(sx, sy), Vec2::new(sw, sh));
-            if !rect.intersects(node_rect) {
-                continue;
-            }
-            let is_hovered = hover_pos.map(|hp| node_rect.contains(hp)).unwrap_or(false);
-            if is_hovered {
-                state.hovered_node = Some(idx);
-            }
-            if let Some(cp) = click_pos {
-                if node_rect.contains(cp) {
-                    state.selected_node = Some(idx);
-                }
-            }
-            if let Some(dcp) = double_click_pos {
-                if node_rect.contains(dcp) {
-                    state.selected_node = Some(idx);
-                    focus_target = Some(*node);
-                }
-            }
-            let selected = state.selected_node == Some(idx);
-            count += 1;
-            let matches_search = if has_search {
-                node.name_str().to_lowercase().contains(&query_lower)
-            } else {
-                true
-            };
-            if node.is_dir {
-                draw_directory_tile(
-                    &painter,
-                    node_rect,
-                    sw,
-                    sh,
-                    zoom,
-                    selected,
-                    is_hovered,
-                    node,
-                );
-                continue;
-            }
-            let lang_name = langs
-                .get(node.lang_idx as usize)
-                .map(|l| l.name_str())
-                .unwrap_or_else(|| "Other".to_string());
-            let path_str = node.path_str();
-            let code_lines = cached_lines(&mut state.file_cache, &path_str);
-            draw_file_tile(
-                &painter,
-                node_rect,
-                sw,
-                sh,
-                node,
-                &lang_name,
-                selected,
-                is_hovered,
-                matches_search,
-                has_search,
-                code_lines,
-                &mut stats,
-            );
-        }
-        drawn = count;
-    }
+        draw_scene_2d(&painter, rect, nodes, langs, state, hover_pos, click_pos, double_click_pos, &query_lower, has_search, &mut stats)
+    };
     state.code_strips = stats.code_strips;
     state.text_lines = stats.text_lines;
     state.visible_elements = drawn;
