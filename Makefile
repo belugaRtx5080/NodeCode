@@ -1,0 +1,25 @@
+CC = clang
+AR = ar
+CFLAGS = -std=c17 -O3 -march=native -Wall -Wextra -pthread -Icore/include
+
+CORE_SRC = core/src/format.c core/src/scanner.c core/src/treemap.c
+CORE_OBJ = build/format.o build/scanner.o build/treemap.o
+CORE_LIB = build/libnodecode.a
+
+all: desktop
+
+core: $(CORE_LIB)
+
+$(CORE_LIB): $(CORE_SRC) core/include/nodecode_core.h
+	mkdir -p build
+	$(CC) $(CFLAGS) -c core/src/format.c -o build/format.o
+	$(CC) $(CFLAGS) -c core/src/scanner.c -o build/scanner.o
+	$(CC) $(CFLAGS) -c core/src/treemap.c -o build/treemap.o
+	$(AR) rcs $(CORE_LIB) $(CORE_OBJ)
+
+desktop: $(CORE_LIB)
+	cargo build --release --manifest-path crates/nodecode-desktop/Cargo.toml
+	cp crates/nodecode-desktop/target/release/nodecode ./nodecode
+
+clean:
+	rm -rf build target crates/nodecode-desktop/target nodecode

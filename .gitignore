@@ -1,0 +1,9 @@
+build/
+target/
+*.o
+*.a
+*.so
+*.swp
+.DS_Store
+.cache/
+nodecode

@@ -1,0 +1,184 @@
+use std::ffi::{CStr, CString};
+use std::os::raw::{c_char, c_float};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+pub const MAX_LANGS: usize = 32;
+pub const MAX_PATH_LEN: usize = 1024;
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct LangStats {
+    pub name: [c_char; 32],
+    pub files: u64,
+    pub code_lines: u64,
+    pub comment_lines: u64,
+    pub blank_lines: u64,
+    pub bytes: u64,
+}
+
+impl LangStats {
+    pub fn name_str(&self) -> String {
+        unsafe { CStr::from_ptr(self.name.as_ptr()).to_string_lossy().into_owned() }
+    }
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct FileNode {
+    pub path: [c_char; MAX_PATH_LEN],
+    pub name: [c_char; 256],
+    pub parent_idx: u32,
+    pub lang_idx: u32,
+    pub code_lines: u64,
+    pub comment_lines: u64,
+    pub blank_lines: u64,
+    pub bytes: u64,
+    pub is_dir: bool,
+    pub x: c_float,
+    pub y: c_float,
+    pub w: c_float,
+    pub h: c_float,
+}
+
+impl FileNode {
+    pub fn name_str(&self) -> String {
+        unsafe { CStr::from_ptr(self.name.as_ptr()).to_string_lossy().into_owned() }
+    }
+
+    pub fn path_str(&self) -> String {
+        unsafe { CStr::from_ptr(self.path.as_ptr()).to_string_lossy().into_owned() }
+    }
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Default)]
+pub struct StartupTelemetry {
+    pub init_ms: f64,
+    pub walk_fs_ms: f64,
+    pub parse_lines_ms: f64,
+    pub layout_ms: f64,
+    pub total_ms: f64,
+}
+
+#[repr(C)]
+pub struct ProjectIndex {
+    pub nodes: *mut FileNode,
+    pub node_count: usize,
+    pub node_capacity: usize,
+    pub langs: [LangStats; MAX_LANGS],
+    pub lang_count: usize,
+    pub total_files: u64,
+    pub total_dirs: u64,
+    pub total_code_lines: u64,
+    pub total_comment_lines: u64,
+    pub total_blank_lines: u64,
+    pub total_bytes: u64,
+    pub telemetry: StartupTelemetry,
+    pub live_files_scanned: AtomicU64,
+    pub live_lines_scanned: AtomicU64,
+    pub is_scanning: AtomicBool,
+}
+
+unsafe impl Send for ProjectIndex {}
+unsafe impl Sync for ProjectIndex {}
+
+extern "C" {
+    pub fn now_ms() -> f64;
+    pub fn project_index_init(idx: *mut ProjectIndex);
+    pub fn project_index_free(idx: *mut ProjectIndex);
+    pub fn project_scan_directory(idx: *mut ProjectIndex, root_path: *const c_char) -> bool;
+    pub fn project_compute_layout(idx: *mut ProjectIndex, width: c_float, height: c_float);
+}
+
+impl ProjectIndex {
+    pub fn new_boxed() -> Box<Self> {
+        let mut b = Box::new(unsafe { std::mem::zeroed::<Self>() });
+        unsafe { project_index_init(b.as_mut()) };
+        b
+    }
+
+    pub fn scan(&mut self, root: &str) -> bool {
+        if let Ok(c_path) = CString::new(root) {
+            unsafe { project_scan_directory(self, c_path.as_ptr()) }
+        } else {
+            false
+        }
+    }
+
+    pub fn compute_layout(&mut self, w: f32, h: f32) {
+        unsafe { project_compute_layout(self, w, h) };
+    }
+
+    pub fn nodes_slice(&self) -> &[FileNode] {
+        if self.nodes.is_null() || self.node_count == 0 {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(self.nodes, self.node_count) }
+        }
+    }
+
+    pub fn is_scanning_now(&self) -> bool {
+        self.is_scanning.load(Ordering::Relaxed)
+    }
+
+    pub fn live_files(&self) -> u64 {
+        self.live_files_scanned.load(Ordering::Relaxed)
+    }
+
+    pub fn live_lines(&self) -> u64 {
+        self.live_lines_scanned.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for ProjectIndex {
+    fn drop(&mut self) {
+        unsafe { project_index_free(self) };
+    }
+}
+
+pub fn fmt_u64_spaced(val: u64) -> String {
+    let s = val.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, ch) in s.chars().rev().enumerate() {
+        if i > 0 && i % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(ch);
+    }
+    out.chars().rev().collect()
+}
+
+pub fn fmt_mb_spaced(bytes: u64) -> String {
+    let mb = bytes as f64 / (1024.0 * 1024.0);
+    let whole = mb.trunc() as u64;
+    let frac = ((mb - whole as f64) * 100.0).round() as u64;
+    if frac >= 100 {
+        format!("{}.00 MB", fmt_u64_spaced(whole + 1))
+    } else {
+        format!("{}.{:02} MB", fmt_u64_spaced(whole), frac)
+    }
+}
+
+pub fn fmt_ms_spaced(ms: f64) -> String {
+    let whole = ms.max(0.0).trunc() as u64;
+    let frac = ((ms.max(0.0) - whole as f64) * 100.0).round() as u64;
+    if frac >= 100 {
+        format!("{}.00 ms", fmt_u64_spaced(whole + 1))
+    } else {
+        format!("{}.{:02} ms", fmt_u64_spaced(whole), frac)
+    }
+}
+
+pub fn read_process_rss_mb() -> f64 {
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+        for line in status.lines() {
+            if let Some(rest) = line.strip_prefix("VmRSS:") {
+                let kb_str = rest.trim().trim_end_matches("kB").trim();
+                if let Ok(kb) = kb_str.parse::<f64>() {
+                    return kb / 1024.0;
+                }
+            }
+        }
+    }
+    0.0
+}
