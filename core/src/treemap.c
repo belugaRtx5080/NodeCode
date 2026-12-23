@@ -34,16 +34,15 @@ static double worst_aspect(const LayoutItem *row, size_t count, double row_sum, 
 
 static double base_node_weight(const FileNode *n) {
     if (!n->is_dir) {
-        double rows = (double)(n->total_lines > 0 ? n->total_lines : 1);
+        if (n->total_lines == 0) return 0.0;
+        double rows = (double)n->total_lines;
         double cols = (double)n->max_line_cols;
-        if (cols < 24.0) cols = 24.0;
-        if (cols > 160.0) cols = 160.0;
+        if (cols < 32.0) cols = 32.0;
+        if (cols > 140.0) cols = 140.0;
         return rows * cols;
     }
     uint64_t lines = n->code_lines + n->comment_lines + n->blank_lines;
-    if (lines > 0) return (double)lines;
-    if (n->bytes > 0) return (double)n->bytes * 0.04;
-    return 1.0;
+    return (double)lines;
 }
 
 static void layout_node_children(ProjectIndex *idx, const double *weights, uint32_t parent_idx, float x, float y, float w, float h);
@@ -136,7 +135,7 @@ static void layout_node_children(ProjectIndex *idx, const double *weights, uint3
     if (w <= 4.0f || h <= 4.0f) return;
 
     float header_h = (parent_idx == 0) ? 0.0f : (h > 22.0f ? 17.0f : 0.0f);
-    float pad = 2.0f;
+    float pad = 1.0f;
     float inner_x = x + pad;
     float inner_y = y + header_h + pad;
     float inner_w = w - pad * 2.0f;
@@ -158,7 +157,7 @@ static void layout_node_children(ProjectIndex *idx, const double *weights, uint3
                 items = grown;
             }
             double weight = weights ? weights[k] : base_node_weight(&idx->nodes[k]);
-            if (weight <= 0.0) weight = base_node_weight(&idx->nodes[k]);
+            if (weight <= 0.0) continue;
             items[count].node_idx = (uint32_t)k;
             items[count].weight = weight;
             count++;
@@ -187,7 +186,7 @@ void project_compute_layout(ProjectIndex *idx, float width, float height) {
         for (size_t i = idx->node_count; i-- > 1; ) {
             FileNode *n = &idx->nodes[i];
             double w = n->is_dir ? weights[i] : base_node_weight(n);
-            if (w <= 0.0) w = base_node_weight(n);
+            if (w < 0.0) w = 0.0;
             weights[i] = w;
             if (n->parent_idx < idx->node_count) {
                 weights[n->parent_idx] += w;
