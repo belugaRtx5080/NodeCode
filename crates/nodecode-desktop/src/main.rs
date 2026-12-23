@@ -1,7 +1,11 @@
+mod camera3d;
+mod blocks3d;
 mod canvas;
 mod ffi;
 mod lod;
+mod palette;
 mod panels;
+mod render3d;
 mod theme;
 mod tiles;
 
@@ -74,7 +78,7 @@ impl eframe::App for NodeCodeApp {
                 .show(ctx, |ui| {
                     ui.horizontal_centered(|ui| {
                         ui.label(
-                            RichText::new("NODECODE v0.4.0")
+                            RichText::new("NODECODE v0.5.0")
                                 .monospace()
                                 .size(11.0)
                                 .color(TEXT_MUTED),
@@ -279,12 +283,11 @@ impl eframe::App for NodeCodeApp {
         self.panels.cpu_frame_ms = unsafe { now_ms() } - frame_t0;
     }
 }
-
 fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v0.4.0")
+            .with_title("NodeCode v0.5.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

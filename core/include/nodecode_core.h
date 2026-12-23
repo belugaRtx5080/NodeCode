@@ -27,6 +27,8 @@ typedef struct {
     uint64_t comment_lines;
     uint64_t blank_lines;
     uint64_t bytes;
+    uint32_t max_line_cols;
+    uint32_t total_lines;
     bool is_dir;
     float x, y, w, h;
 } FileNode;

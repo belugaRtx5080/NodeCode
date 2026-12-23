@@ -1,6 +1,6 @@
-use crate::canvas::lang_palette;
 use crate::ffi::{fmt_mb_spaced, fmt_u64_spaced, FileNode};
-use crate::lod::{draw_macro_strips, draw_micro_code, micro_font_size, MICRO_FONT_THRESHOLD};
+use crate::lod::{draw_code_rect, DrawStats};
+use crate::palette::{lang_palette, lang_signature_color, mix_color};
 use crate::theme::{BORDER, TEXT_ACTIVE};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
@@ -61,6 +61,23 @@ pub fn draw_directory_tile(
     }
 }
 
+pub fn tile_palette(
+    lang_name: &str,
+    selected: bool,
+    hovered: bool,
+    matches_search: bool,
+    has_search: bool,
+) -> (Color32, Color32) {
+    let (mut fill, mut stroke_col) = lang_palette(lang_name, selected, hovered);
+    if !matches_search {
+        fill = Color32::from_rgb(0x11, 0x12, 0x16);
+        stroke_col = Color32::from_rgb(0x1C, 0x1E, 0x26);
+    } else if has_search {
+        stroke_col = Color32::from_rgb(0x6C, 0x76, 0x90);
+    }
+    (fill, stroke_col)
+}
+
 pub fn draw_file_tile(
     painter: &Painter,
     node_rect: Rect,
@@ -73,30 +90,12 @@ pub fn draw_file_tile(
     hovered: bool,
     matches_search: bool,
     has_search: bool,
-    is_3d: bool,
     code_lines: &[String],
+    stats: &mut DrawStats,
 ) {
-    let sig = crate::canvas::lang_signature_color(lang_name);
-    let (mut fill, mut stroke_col) = lang_palette(lang_name, selected, hovered);
-    if !matches_search {
-        fill = Color32::from_rgb(0x11, 0x12, 0x16);
-        stroke_col = Color32::from_rgb(0x1C, 0x1E, 0x26);
-    } else if has_search {
-        stroke_col = Color32::from_rgb(0x6C, 0x76, 0x90);
-    }
-    let lines_total = node.code_lines + node.comment_lines + node.blank_lines;
-    let target_rect = if is_3d && sw > 3.0 && sh > 3.0 {
-        let extrusion = ((lines_total as f32).sqrt() * 0.85 * zoom.sqrt()).clamp(3.0, 46.0);
-        let top_rect = node_rect.translate(Vec2::new(-extrusion * 0.30, -extrusion));
-        painter.rect_filled(node_rect, 0.0, Color32::from_rgb(0x10, 0x11, 0x15));
-        let edge = Stroke::new(1.0_f32, Color32::from_rgb(0x25, 0x28, 0x32));
-        painter.line_segment([node_rect.left_bottom(), top_rect.left_bottom()], edge);
-        painter.line_segment([node_rect.right_bottom(), top_rect.right_bottom()], edge);
-        painter.line_segment([node_rect.right_top(), top_rect.right_top()], edge);
-        top_rect
-    } else {
-        node_rect
-    };
+    let sig = lang_signature_color(lang_name);
+    let (fill, stroke_col) = tile_palette(lang_name, selected, hovered, matches_search, has_search);
+    let target_rect = node_rect;
     painter.rect_filled(target_rect, 0.0, fill);
     painter.rect_stroke(
         target_rect,
@@ -104,7 +103,7 @@ pub fn draw_file_tile(
         Stroke::new(1.0_f32, stroke_col),
         StrokeKind::Inside,
     );
-    if sw > 12.0 && sh > 12.0 && sw < 220.0 {
+    if sw > 12.0 && sh > 12.0 && sw < 260.0 {
         let hatch_color = Color32::from_rgba_unmultiplied(255, 255, 255, 9);
         let clip = target_rect.shrink(1.0).intersect(painter.clip_rect());
         let clipped = painter.with_clip_rect(clip);
@@ -123,7 +122,7 @@ pub fn draw_file_tile(
     let accent = if matches_search {
         sig
     } else {
-        crate::canvas::mix_color((0x30, 0x32, 0x3A), sig, 0.35)
+        mix_color((0x30, 0x32, 0x3A), sig, 0.35)
     };
     let accent_w = 2.0_f32.min(sw);
     if accent_w > 0.0 {
@@ -156,20 +155,14 @@ pub fn draw_file_tile(
             TEXT_ACTIVE,
         );
     }
-    let content_left = target_rect.min.x + if sw > 6.0 { 3.0 } else { 1.0 };
+    let pad_left = if sw > 6.0 { 3.0 } else { 1.0 };
+    let content_left = target_rect.min.x + pad_left;
     let content_top = target_rect.min.y + title_h;
     let content_rect = Rect::from_min_max(
         Pos2::new(content_left, content_top),
         Pos2::new(target_rect.max.x - 1.0, target_rect.max.y - 1.0),
     );
-    if content_rect.is_positive() {
-        let font_size = micro_font_size(zoom);
-        let use_micro =
-            sw >= 110.0 && font_size >= MICRO_FONT_THRESHOLD && sh >= 14.0 && sh > title_h + 2.0;
-        if use_micro {
-            draw_micro_code(painter, content_rect, code_lines, zoom);
-        } else if sh >= 4.0 {
-            draw_macro_strips(painter, content_rect, code_lines, zoom);
-        }
+    if content_rect.width() > 0.5 && content_rect.height() > 0.5 {
+        draw_code_rect(painter, content_rect, node, code_lines, stats);
     }
 }

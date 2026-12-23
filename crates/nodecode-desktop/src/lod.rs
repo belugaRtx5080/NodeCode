@@ -1,12 +1,13 @@
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect};
+use crate::ffi::FileNode;
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, Vec2};
 
-pub const MICRO_FONT_THRESHOLD: f32 = 6.5;
-pub const WORLD_FONT_SIZE: f32 = 3.6;
-pub const WORLD_LINE_HEIGHT: f32 = 4.5;
-pub const WORLD_CHAR_WIDTH: f32 = 2.16;
+pub const STRIP_LINE_THRESHOLD: f32 = 6.0;
+pub const FONT_CHAR_RATIO: f32 = 0.60;
 
-pub fn micro_font_size(zoom: f32) -> f32 {
-    zoom * WORLD_FONT_SIZE
+#[derive(Default, Clone, Copy)]
+pub struct DrawStats {
+    pub code_strips: usize,
+    pub text_lines: usize,
 }
 
 fn is_comment_line(line: &str) -> bool {
@@ -18,147 +19,273 @@ fn is_comment_line(line: &str) -> bool {
         || t.starts_with("--")
 }
 
+const KEYWORD_PREFIXES: [&str; 16] = [
+    "fn ", "pub ", "struct ", "enum ", "impl ", "trait ", "typedef ", "static ",
+    "const ", "void ", "int ", "char ", "def ", "class ", "#include", "#define",
+];
+const IMPORT_PREFIXES: [&str; 5] = ["use ", "import ", "from ", "let ", "return "];
+
 fn syntax_color(line: &str) -> Color32 {
     let t = line.trim_start();
     if is_comment_line(line) {
-        Color32::from_rgb(0x66, 0x6C, 0x7C)
-    } else if t.starts_with("fn ")
-        || t.starts_with("pub ")
-        || t.starts_with("struct ")
-        || t.starts_with("enum ")
-        || t.starts_with("impl ")
-        || t.starts_with("trait ")
-        || t.starts_with("typedef ")
-        || t.starts_with("static ")
-        || t.starts_with("const ")
-        || t.starts_with("void ")
-        || t.starts_with("int ")
-        || t.starts_with("char ")
-        || t.starts_with("def ")
-        || t.starts_with("class ")
-        || t.starts_with("#include")
-        || t.starts_with("#define")
-    {
+        Color32::from_rgb(0x6A, 0x70, 0x80)
+    } else if KEYWORD_PREFIXES.iter().any(|k| t.starts_with(k)) {
         Color32::from_rgb(0x9C, 0xAD, 0xC8)
-    } else if t.starts_with("use ")
-        || t.starts_with("import ")
-        || t.starts_with("from ")
-        || t.starts_with("let ")
-        || t.starts_with("return ")
-    {
+    } else if IMPORT_PREFIXES.iter().any(|k| t.starts_with(k)) {
         Color32::from_rgb(0x86, 0x93, 0xA8)
+    } else if t.starts_with('"') || t.starts_with('\'') {
+        Color32::from_rgb(0xA3, 0xA8, 0x9A)
     } else {
         Color32::from_rgb(0xC2, 0xC7, 0xD2)
     }
 }
 
-pub fn draw_macro_strips(painter: &Painter, content: Rect, lines: &[String], zoom: f32) {
-    if content.width() < 1.0 || content.height() < 1.0 || lines.is_empty() {
-        return;
-    }
-    let (pitch, bar_h) = if content.height() >= 54.0 {
-        (3.0_f32, 2.0_f32)
+fn strip_color(line: &str) -> Color32 {
+    if is_comment_line(line) {
+        Color32::from_rgb(0x8E, 0x94, 0xA6)
     } else {
-        (2.0_f32, 1.0_f32)
-    };
-    let max_rows = (((content.height() - bar_h).max(0.0)) / pitch).floor() as usize + 1;
-    if max_rows == 0 {
-        return;
-    }
-    let rows = &lines[..lines.len().min(max_rows)];
-    let max_cols = rows
-        .iter()
-        .map(|l| l.chars().count())
-        .max()
-        .unwrap_or(1)
-        .max(12);
-    let char_w = (content.width() / max_cols as f32)
-        .min((WORLD_CHAR_WIDTH * zoom).max(0.5))
-        .max(0.2);
-    let clip = painter.clip_rect().intersect(content);
-    if !clip.is_positive() {
-        return;
-    }
-    let clipped = painter.with_clip_rect(clip);
-    for (i, line) in rows.iter().enumerate() {
-        let total_cols = line.chars().count();
-        if total_cols == 0 {
-            continue;
-        }
-        let indent = line
-            .chars()
-            .take_while(|c| *c == ' ' || *c == '\t')
-            .count();
-        let y = content.min.y + i as f32 * pitch;
-        if y + bar_h > content.max.y + 0.01 {
-            break;
-        }
-        let x0 = content.min.x + indent as f32 * char_w;
-        if x0 >= content.max.x - 0.5 {
-            continue;
-        }
-        let x1 = (content.min.x + total_cols as f32 * char_w).min(content.max.x);
-        let w = (x1 - x0).max(1.0).min(content.max.x - x0);
-        let color = if is_comment_line(line) {
-            Color32::from_rgb(0x5E, 0x64, 0x74)
-        } else {
-            Color32::from_rgb(0xC4, 0xC9, 0xD4)
-        };
-        clipped.rect_filled(
-            Rect::from_min_size(Pos2::new(x0, y), egui::vec2(w, bar_h)),
-            0.0,
-            color,
-        );
+        Color32::from_rgb(0xE2, 0xE5, 0xEC)
     }
 }
 
-pub fn draw_micro_code(painter: &Painter, content: Rect, lines: &[String], zoom: f32) {
-    if content.width() < 20.0 || content.height() < 2.0 || lines.is_empty() {
+fn indent_cols(line: &str) -> usize {
+    let mut cols = 0usize;
+    for ch in line.chars() {
+        match ch {
+            ' ' => cols += 1,
+            '\t' => cols += 4,
+            _ => break,
+        }
+    }
+    cols
+}
+
+pub fn rows_for(node: &FileNode, lines: &[String]) -> usize {
+    let recorded = node.total_lines as usize;
+    if recorded > 0 {
+        recorded
+    } else {
+        lines.len().max(1)
+    }
+}
+
+pub fn cols_for(node: &FileNode, lines: &[String]) -> usize {
+    let recorded = node.max_line_cols as usize;
+    let actual = lines
+        .iter()
+        .map(|l| l.chars().count())
+        .max()
+        .unwrap_or(0);
+    recorded.max(actual).max(1)
+}
+
+fn draw_strips(
+    painter: &Painter,
+    content: Rect,
+    lines: &[String],
+    line_h: f32,
+    char_w: f32,
+    stats: &mut DrawStats,
+) {
+    if lines.is_empty() {
         return;
     }
-    let font_size = micro_font_size(zoom);
-    let line_h = zoom * WORLD_LINE_HEIGHT;
-    let char_w = zoom * WORLD_CHAR_WIDTH;
-    if font_size < MICRO_FONT_THRESHOLD || line_h <= 0.1 || char_w <= 0.05 {
-        return;
-    }
-    let gutter_w = char_w * 4.2;
-    let text_x = content.min.x + gutter_w + char_w * 0.3;
-    let avail_w = content.max.x - text_x;
-    if avail_w <= 1.0 {
-        return;
-    }
-    let max_chars = ((avail_w / char_w).floor() as usize).max(1);
     let clip = painter.clip_rect().intersect(content);
     if !clip.is_positive() {
         return;
     }
     let clipped = painter.with_clip_rect(clip);
-    let text_font = FontId::monospace(font_size);
-    let num_font = FontId::monospace(font_size * 0.88);
-    let mut y = content.min.y + (line_h - font_size).max(0.0) * 0.5;
-    for (idx, line) in lines.iter().enumerate() {
+    let row_step = if line_h < 1.0 {
+        (1.0 / line_h.max(0.001)).ceil() as usize
+    } else {
+        1
+    };
+    let row_step = row_step.max(1);
+    let bar_h = line_h.clamp(1.0, 2.0);
+    let mut i = 0usize;
+    while i < lines.len() {
+        let line = &lines[i];
+        let total_cols = line.chars().count();
+        if total_cols > 0 {
+            let y = content.min.y + i as f32 * line_h;
+            if y >= content.max.y {
+                break;
+            }
+            let indent = indent_cols(line);
+            let x0 = (content.min.x + indent as f32 * char_w).max(content.min.x);
+            let x1 = (content.min.x + total_cols as f32 * char_w).min(content.max.x);
+            if x1 > x0 + 0.05 {
+                let h = bar_h.min((content.max.y - y).max(0.5));
+                clipped.rect_filled(
+                    Rect::from_min_size(Pos2::new(x0, y), Vec2::new((x1 - x0).max(0.5), h)),
+                    0.0,
+                    strip_color(line),
+                );
+                stats.code_strips += 1;
+            }
+        }
+        i += row_step;
+    }
+}
+
+fn draw_text(
+    painter: &Painter,
+    content: Rect,
+    lines: &[String],
+    rows: f32,
+    cols: f32,
+    line_h: f32,
+    stats: &mut DrawStats,
+) {
+    if lines.is_empty() {
+        return;
+    }
+    let clip = painter.clip_rect().intersect(content);
+    if !clip.is_positive() {
+        return;
+    }
+    let clipped = painter.with_clip_rect(clip);
+    let digits = (rows.max(1.0).ceil() as u64).to_string().len() as f32;
+    let gutter_cols = digits + 1.4;
+    let char_w = content.width() / (cols + gutter_cols).max(1.0);
+    let gutter_w = gutter_cols * char_w;
+    let font_size = (line_h * 0.78).min(char_w / FONT_CHAR_RATIO).max(1.0);
+    let font = FontId::monospace(font_size);
+    let num_font = FontId::monospace((font_size * 0.86).max(1.0));
+    let text_x = content.min.x + gutter_w;
+    let num_x = content.min.x + gutter_w - char_w * 0.45;
+    let max_chars = (((content.max.x - text_x) / char_w.max(0.001)).floor() as usize).max(1);
+    for (i, line) in lines.iter().enumerate() {
+        let y = content.min.y + i as f32 * line_h;
         if y >= content.max.y {
             break;
         }
-        let num_text = (idx + 1).to_string();
+        let center_y = y + line_h * 0.5;
         clipped.text(
-            Pos2::new(content.min.x + gutter_w, y),
-            Align2::RIGHT_TOP,
-            num_text,
+            Pos2::new(num_x, center_y),
+            Align2::RIGHT_CENTER,
+            format!("{}", i + 1),
             num_font.clone(),
-            Color32::from_rgb(0x55, 0x5A, 0x68),
+            Color32::from_rgb(0x52, 0x57, 0x66),
         );
         let visible: String = line.chars().take(max_chars).collect();
         if !visible.trim().is_empty() {
             clipped.text(
-                Pos2::new(text_x, y),
-                Align2::LEFT_TOP,
+                Pos2::new(text_x, center_y),
+                Align2::LEFT_CENTER,
                 visible,
-                text_font.clone(),
+                font.clone(),
                 syntax_color(line),
             );
+            stats.text_lines += 1;
         }
-        y += line_h;
+    }
+}
+
+pub fn draw_code_rect(
+    painter: &Painter,
+    content: Rect,
+    node: &FileNode,
+    lines: &[String],
+    stats: &mut DrawStats,
+) {
+    if content.width() <= 0.5 || content.height() <= 0.5 {
+        return;
+    }
+    let rows = rows_for(node, lines) as f32;
+    let cols = cols_for(node, lines) as f32;
+    let line_h = content.height() / rows.max(1.0);
+    if line_h < STRIP_LINE_THRESHOLD {
+        let char_w = content.width() / cols.max(1.0);
+        draw_strips(painter, content, lines, line_h, char_w, stats);
+    } else {
+        draw_text(painter, content, lines, rows, cols, line_h, stats);
+    }
+}
+
+pub fn draw_code_quad<F>(
+    painter: &Painter,
+    bounds: Rect,
+    node: &FileNode,
+    lines: &[String],
+    approx_w: f32,
+    approx_h: f32,
+    project: F,
+    stats: &mut DrawStats,
+) where
+    F: Fn(f32, f32) -> Option<Pos2>,
+{
+    if lines.is_empty() || approx_w <= 0.5 || approx_h <= 0.5 {
+        return;
+    }
+    let clip = painter.clip_rect().intersect(bounds);
+    if !clip.is_positive() {
+        return;
+    }
+    let clipped = painter.with_clip_rect(clip);
+    let rows = rows_for(node, lines) as f32;
+    let cols = cols_for(node, lines) as f32;
+    let line_h = approx_h / rows.max(1.0);
+    if line_h < STRIP_LINE_THRESHOLD {
+        let char_w = approx_w / cols.max(1.0);
+        let row_step = if line_h < 1.0 {
+            (1.0 / line_h.max(0.001)).ceil() as usize
+        } else {
+            1
+        }
+        .max(1);
+        let stroke_w = if line_h >= 3.0 { 2.0_f32 } else { 1.0_f32 };
+        let mut i = 0usize;
+        while i < lines.len() {
+            let line = &lines[i];
+            let total_cols = line.chars().count();
+            if total_cols > 0 {
+                let indent = indent_cols(line);
+                let u0 = (indent as f32 * char_w / approx_w).clamp(0.0, 1.0);
+                let u1 = (total_cols as f32 * char_w / approx_w).clamp(0.0, 1.0);
+                let v = (i as f32 + 0.5) / rows;
+                if u1 > u0 {
+                    if let (Some(p0), Some(p1)) = (project(u0, v), project(u1, v)) {
+                        clipped.line_segment([p0, p1], Stroke::new(stroke_w, strip_color(line)));
+                        stats.code_strips += 1;
+                    }
+                }
+            }
+            i += row_step;
+        }
+    } else {
+        let digits = (rows.max(1.0).ceil() as u64).to_string().len() as f32;
+        let gutter_cols = digits + 1.4;
+        let char_w = approx_w / (cols + gutter_cols).max(1.0);
+        let gutter_frac = (gutter_cols * char_w / approx_w).clamp(0.0, 1.0);
+        let font_size = (line_h * 0.78).min(char_w / FONT_CHAR_RATIO).max(1.0);
+        let font = FontId::monospace(font_size);
+        let num_font = FontId::monospace((font_size * 0.86).max(1.0));
+        let max_chars = cols.max(1.0) as usize;
+        for (i, line) in lines.iter().enumerate() {
+            let v = (i as f32 + 0.5) / rows;
+            if let Some(num_pos) = project(gutter_frac * 0.9, v) {
+                clipped.text(
+                    num_pos,
+                    Align2::RIGHT_CENTER,
+                    format!("{}", i + 1),
+                    num_font.clone(),
+                    Color32::from_rgb(0x55, 0x5A, 0x68),
+                );
+            }
+            if let Some(origin) = project(gutter_frac, v) {
+                let visible: String = line.chars().take(max_chars).collect();
+                if !visible.trim().is_empty() {
+                    clipped.text(
+                        origin,
+                        Align2::LEFT_CENTER,
+                        visible,
+                        font.clone(),
+                        syntax_color(line),
+                    );
+                    stats.text_lines += 1;
+                }
+            }
+        }
     }
 }

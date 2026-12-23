@@ -128,61 +128,76 @@ static void count_file_lines(FileNode *node) {
     size_t check_len = node->bytes < 512 ? node->bytes : 512;
     for (size_t i = 0; i < check_len; i++) {
         if (data[i] == '\0') {
-munmap(data, node->bytes);
-return;
-}
-}
-bool in_block_comment = false;
-size_t pos = 0;
-while (pos < node->bytes) {
-size_t line_start = pos;
-while (pos < node->bytes && data[pos] != '\n') {
-pos++;
-}
-size_t line_end = pos;
-if (pos < node->bytes && data[pos] == '\n') {
-pos++;
-}
-size_t p = line_start;
-while (p < line_end && (data[p] == ' ' || data[p] == '\t' || data[p] == '\r')) {
-p++;
-}
-if (p == line_end) {
-node->blank_lines++;
-continue;
-}
-if (in_block_comment) {
-node->comment_lines++;
-for (size_t k = p; k + 1 < line_end; k++) {
-if (data[k] == '*' && data[k + 1] == '/') {
-in_block_comment = false;
-break;
-}
-}
-continue;
-}
-if (p + 1 < line_end && data[p] == '/' && data[p + 1] == '/') {
-node->comment_lines++;
-continue;
-}
-if (data[p] == '#') {
-node->comment_lines++;
-continue;
-}
-if (p + 1 < line_end && data[p] == '/' && data[p + 1] == '*') {
-node->comment_lines++;
-in_block_comment = true;
-for (size_t k = p + 2; k + 1 < line_end; k++) {
-if (data[k] == '*' && data[k + 1] == '/') {
-in_block_comment = false;
-break;
-}
-}
-continue;
-}
-node->code_lines++;
-}
-munmap(data, node->bytes);
+            munmap(data, node->bytes);
+            return;
+        }
+    }
+
+    bool in_block_comment = false;
+    size_t pos = 0;
+    while (pos < node->bytes) {
+        size_t line_start = pos;
+        while (pos < node->bytes && data[pos] != '\n') {
+            pos++;
+        }
+        size_t line_end = pos;
+        if (pos < node->bytes && data[pos] == '\n') {
+            pos++;
+        }
+
+        node->total_lines++;
+        uint32_t cols = 0;
+        for (size_t k = line_start; k < line_end; k++) {
+            unsigned char c = (unsigned char)data[k];
+            if (c == '\r') continue;
+            if ((c & 0xC0) != 0x80 && cols < 240) {
+                cols++;
+            }
+        }
+        if (cols > node->max_line_cols) {
+            node->max_line_cols = cols;
+        }
+
+        size_t p = line_start;
+        while (p < line_end && (data[p] == ' ' || data[p] == '\t' || data[p] == '\r')) {
+            p++;
+        }
+        if (p == line_end) {
+            node->blank_lines++;
+            continue;
+        }
+        if (in_block_comment) {
+            node->comment_lines++;
+            for (size_t k = p; k + 1 < line_end; k++) {
+                if (data[k] == '*' && data[k + 1] == '/') {
+                    in_block_comment = false;
+                    break;
+                }
+            }
+            continue;
+        }
+        if (p + 1 < line_end && data[p] == '/' && data[p + 1] == '/') {
+            node->comment_lines++;
+            continue;
+        }
+        if (data[p] == '#') {
+            node->comment_lines++;
+            continue;
+        }
+        if (p + 1 < line_end && data[p] == '/' && data[p + 1] == '*') {
+            node->comment_lines++;
+            in_block_comment = true;
+            for (size_t k = p + 2; k + 1 < line_end; k++) {
+                if (data[k] == '*' && data[k + 1] == '/') {
+                    in_block_comment = false;
+                    break;
+                }
+            }
+            continue;
+        }
+        node->code_lines++;
+    }
+    munmap(data, node->bytes);
 }
 void project_index_init(ProjectIndex *idx) {
 memset(idx, 0, sizeof(ProjectIndex));

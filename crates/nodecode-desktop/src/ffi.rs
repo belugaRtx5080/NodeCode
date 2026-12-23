@@ -33,6 +33,8 @@ pub struct FileNode {
     pub comment_lines: u64,
     pub blank_lines: u64,
     pub bytes: u64,
+    pub max_line_cols: u32,
+    pub total_lines: u32,
     pub is_dir: bool,
     pub x: c_float,
     pub y: c_float,

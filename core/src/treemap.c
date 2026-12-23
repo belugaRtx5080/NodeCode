@@ -32,9 +32,23 @@ static double worst_aspect(const LayoutItem *row, size_t count, double row_sum, 
     return max_val;
 }
 
-static void layout_node_children(ProjectIndex *idx, uint32_t parent_idx, float x, float y, float w, float h);
+static double base_node_weight(const FileNode *n) {
+    if (!n->is_dir) {
+        double rows = (double)(n->total_lines > 0 ? n->total_lines : 1);
+        double cols = (double)n->max_line_cols;
+        if (cols < 24.0) cols = 24.0;
+        if (cols > 160.0) cols = 160.0;
+        return rows * cols;
+    }
+    uint64_t lines = n->code_lines + n->comment_lines + n->blank_lines;
+    if (lines > 0) return (double)lines;
+    if (n->bytes > 0) return (double)n->bytes * 0.04;
+    return 1.0;
+}
 
-static void squarify_items(ProjectIndex *idx, LayoutItem *items, size_t count, float x, float y, float w, float h) {
+static void layout_node_children(ProjectIndex *idx, const double *weights, uint32_t parent_idx, float x, float y, float w, float h);
+
+static void squarify_items(ProjectIndex *idx, const double *weights, LayoutItem *items, size_t count, float x, float y, float w, float h) {
     if (count == 0 || w <= 0.5f || h <= 0.5f) return;
 
     double total_weight = 0.0;
@@ -89,7 +103,7 @@ static void squarify_items(ProjectIndex *idx, LayoutItem *items, size_t count, f
                 n->h = item_h;
                 cursor_y += item_h;
                 if (n->is_dir) {
-                    layout_node_children(idx, items[i].node_idx, n->x, n->y, n->w, n->h);
+                    layout_node_children(idx, weights, items[i].node_idx, n->x, n->y, n->w, n->h);
                 }
             }
             cx += strip_thickness;
@@ -107,7 +121,7 @@ static void squarify_items(ProjectIndex *idx, LayoutItem *items, size_t count, f
                 n->h = strip_thickness;
                 cursor_x += item_w;
                 if (n->is_dir) {
-                    layout_node_children(idx, items[i].node_idx, n->x, n->y, n->w, n->h);
+                    layout_node_children(idx, weights, items[i].node_idx, n->x, n->y, n->w, n->h);
                 }
             }
             cy += strip_thickness;
@@ -118,7 +132,7 @@ static void squarify_items(ProjectIndex *idx, LayoutItem *items, size_t count, f
     }
 }
 
-static void layout_node_children(ProjectIndex *idx, uint32_t parent_idx, float x, float y, float w, float h) {
+static void layout_node_children(ProjectIndex *idx, const double *weights, uint32_t parent_idx, float x, float y, float w, float h) {
     if (w <= 4.0f || h <= 4.0f) return;
 
     float header_h = (parent_idx == 0) ? 0.0f : (h > 22.0f ? 17.0f : 0.0f);
@@ -143,8 +157,8 @@ static void layout_node_children(ProjectIndex *idx, uint32_t parent_idx, float x
                 if (!grown) break;
                 items = grown;
             }
-            uint64_t lines = idx->nodes[k].code_lines + idx->nodes[k].comment_lines + idx->nodes[k].blank_lines;
-            double weight = lines > 0 ? (double)lines : (idx->nodes[k].bytes > 0 ? (double)idx->nodes[k].bytes * 0.04 : 1.0);
+            double weight = weights ? weights[k] : base_node_weight(&idx->nodes[k]);
+            if (weight <= 0.0) weight = base_node_weight(&idx->nodes[k]);
             items[count].node_idx = (uint32_t)k;
             items[count].weight = weight;
             count++;
@@ -153,7 +167,7 @@ static void layout_node_children(ProjectIndex *idx, uint32_t parent_idx, float x
 
     if (count > 0) {
         qsort(items, count, sizeof(LayoutItem), cmp_layout_item_desc);
-        squarify_items(idx, items, count, inner_x, inner_y, inner_w, inner_h);
+        squarify_items(idx, weights, items, count, inner_x, inner_y, inner_w, inner_h);
     }
 
     free(items);
@@ -168,7 +182,21 @@ void project_compute_layout(ProjectIndex *idx, float width, float height) {
     idx->nodes[0].w = width;
     idx->nodes[0].h = height;
 
-    layout_node_children(idx, 0, 0.0f, 0.0f, width, height);
+    double *weights = calloc(idx->node_count, sizeof(double));
+    if (weights) {
+        for (size_t i = idx->node_count; i-- > 1; ) {
+            FileNode *n = &idx->nodes[i];
+            double w = n->is_dir ? weights[i] : base_node_weight(n);
+            if (w <= 0.0) w = base_node_weight(n);
+            weights[i] = w;
+            if (n->parent_idx < idx->node_count) {
+                weights[n->parent_idx] += w;
+            }
+        }
+    }
+
+    layout_node_children(idx, weights, 0, 0.0f, 0.0f, width, height);
+    free(weights);
 
     idx->telemetry.layout_ms = now_ms() - t0;
     idx->telemetry.total_ms += idx->telemetry.layout_ms;
