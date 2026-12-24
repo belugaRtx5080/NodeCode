@@ -1,6 +1,6 @@
 use crate::ffi::FileNode;
 use egui::epaint::TextShape;
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Vec2};
+use egui::{Color32, FontId, Painter, Pos2, Rect, Shape, Vec2};
 
 pub const FONT_CHAR_RATIO: f32 = 0.60;
 pub const MIN_VISIBLE_PX: f32 = 3.0;
@@ -26,7 +26,7 @@ const KEYWORD_PREFIXES: [&str; 16] = [
 ];
 const IMPORT_PREFIXES: [&str; 5] = ["use ", "import ", "from ", "let ", "return "];
 
-fn syntax_color(line: &str) -> Color32 {
+pub fn syntax_color(line: &str) -> Color32 {
     let t = line.trim_start();
     if is_comment_line(line) {
         Color32::from_rgb(0x6A, 0x70, 0x80)
@@ -60,67 +60,6 @@ pub fn cols_for(node: &FileNode, lines: &[String]) -> usize {
     recorded.max(actual).max(1)
 }
 
-fn draw_text(
-    painter: &Painter,
-    target_rect: Rect,
-    content: Rect,
-    lines: &[String],
-    rows: f32,
-    line_h: f32,
-    stats: &mut DrawStats,
-) {
-    if lines.is_empty() || content.width() <= 0.5 || line_h <= 0.0 {
-        return;
-    }
-    let clip = painter
-        .clip_rect()
-        .intersect(target_rect)
-        .intersect(content);
-    if !clip.is_positive() {
-        return;
-    }
-    let clipped = painter.with_clip_rect(clip);
-    let font_size = (line_h * 0.84).max(0.5);
-    let char_w = font_size * FONT_CHAR_RATIO;
-    let font = FontId::monospace(font_size);
-    let num_font = FontId::monospace((font_size * 0.86).max(0.5));
-    let digits = (rows.max(1.0).ceil() as u64).to_string().len();
-    let gutter_cols = digits as f32 + 1.2;
-    let gutter_px = gutter_cols * char_w;
-    let text_x = content.min.x + gutter_px;
-    let num_x = text_x - char_w * 0.6;
-    let max_chars = (((content.max.x - text_x).max(0.0) / char_w.max(0.01)).floor() as usize)
-        .max(0);
-    for (i, line) in lines.iter().enumerate() {
-        let y = content.min.y + i as f32 * line_h;
-        if y >= content.max.y {
-            break;
-        }
-        let center_y = y + line_h * 0.5;
-        let label = format!("{:>width$}", i + 1, width = digits);
-        clipped.text(
-            Pos2::new(num_x, center_y),
-            Align2::RIGHT_CENTER,
-            label,
-            num_font.clone(),
-            Color32::from_rgb(0x4E, 0x53, 0x62),
-        );
-        if max_chars > 0 {
-            let visible: String = line.chars().take(max_chars).collect();
-            if !visible.trim().is_empty() {
-                clipped.text(
-                    Pos2::new(text_x, center_y),
-                    Align2::LEFT_CENTER,
-                    visible,
-                    font.clone(),
-                    syntax_color(line),
-                );
-                stats.text_lines += 1;
-            }
-        }
-    }
-}
-
 pub fn draw_placeholder(painter: &Painter, rect: Rect, selected: bool) {
     let clip = painter.clip_rect().intersect(rect);
     if !clip.is_positive() {
@@ -132,26 +71,6 @@ pub fn draw_placeholder(painter: &Painter, rect: Rect, selected: bool) {
         Color32::from_rgb(0x25, 0x29, 0x36)
     };
     painter.with_clip_rect(clip).rect_filled(rect, 0.0, fill);
-}
-
-pub fn draw_code_rect(
-    painter: &Painter,
-    target_rect: Rect,
-    content: Rect,
-    node: &FileNode,
-    lines: &[String],
-    line_h: f32,
-    stats: &mut DrawStats,
-) {
-    if target_rect.width() < MIN_VISIBLE_PX || target_rect.height() < MIN_VISIBLE_PX {
-        draw_placeholder(painter, target_rect, false);
-        return;
-    }
-    if content.width() <= 0.5 || content.height() <= 0.5 || line_h <= 0.0 {
-        return;
-    }
-    let rows = rows_for(node, lines) as f32;
-    draw_text(painter, target_rect, content, lines, rows, line_h, stats);
 }
 
 fn draw_surface_text(

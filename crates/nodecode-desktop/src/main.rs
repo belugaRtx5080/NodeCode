@@ -4,6 +4,7 @@ mod blocks3d;
 mod breadcrumbs;
 mod canvas;
 mod colormode;
+mod codegrid;
 mod compare;
 mod compare_view;
 mod ffi;
@@ -100,7 +101,7 @@ impl eframe::App for NodeCodeApp {
                 )
                 .show(ctx, |ui| {
                     ui.horizontal_centered(|ui| {
-                        ui.label(RichText::new("NODECODE v1.0.0").monospace().size(11.0).color(TEXT_MUTED));
+                        ui.label(RichText::new("NODECODE v1.1.0").monospace().size(11.0).color(TEXT_MUTED));
                         if subtle_button(ui, "[ 2D ]", !self.viewport.is_3d).clicked() { self.viewport.is_3d = false; self.compare.set_3d(false); }
                         if subtle_button(ui, "[ 3D ]", self.viewport.is_3d).clicked() { self.viewport.is_3d = true; self.compare.set_3d(true); }
                         if subtle_button(ui, "[ Reset ]", false).clicked() { self.viewport.reset_view(); self.compare.reset(); }
@@ -262,7 +263,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v1.0.0")
+            .with_title("NodeCode v1.1.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

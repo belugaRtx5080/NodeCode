@@ -37,8 +37,8 @@ static double base_node_weight(const FileNode *n) {
         if (n->total_lines == 0) return 0.0;
         double rows = (double)n->total_lines;
         double cols = (double)n->max_line_cols;
-        if (cols < 32.0) cols = 32.0;
-        if (cols > 140.0) cols = 140.0;
+        if (cols < 20.0) cols = 20.0;
+        if (cols > 120.0) cols = 120.0;
         return rows * cols;
     }
     uint64_t lines = n->code_lines + n->comment_lines + n->blank_lines;
@@ -134,12 +134,11 @@ static void squarify_items(ProjectIndex *idx, const double *weights, LayoutItem 
 static void layout_node_children(ProjectIndex *idx, const double *weights, uint32_t parent_idx, float x, float y, float w, float h) {
     if (w <= 4.0f || h <= 4.0f) return;
 
-    float header_h = (parent_idx == 0) ? 0.0f : (h > 22.0f ? 17.0f : 0.0f);
-    float pad = 1.0f;
-    float inner_x = x + pad;
-    float inner_y = y + header_h + pad;
-    float inner_w = w - pad * 2.0f;
-    float inner_h = h - header_h - pad * 2.0f;
+    float header_h = (parent_idx == 0) ? 0.0f : (h > 18.0f ? 14.0f : 0.0f);
+    float inner_x = x;
+    float inner_y = y + header_h;
+    float inner_w = w;
+    float inner_h = h - header_h;
 
     if (inner_w <= 2.0f || inner_h <= 2.0f) return;
 
