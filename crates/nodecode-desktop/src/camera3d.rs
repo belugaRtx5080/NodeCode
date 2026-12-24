@@ -1,10 +1,5 @@
 use egui::{Pos2, Rect, Ui, Vec2};
 
-pub fn wrap_angle(angle: f32) -> f32 {
-    let two_pi = std::f32::consts::TAU;
-    (angle + std::f32::consts::PI).rem_euclid(two_pi) - std::f32::consts::PI
-}
-
 pub fn key_translation(ui: &Ui, yaw: f32, distance: f32, dt: f32) -> Vec2 {
     if ui.ctx().wants_keyboard_input() {
         return Vec2::ZERO;

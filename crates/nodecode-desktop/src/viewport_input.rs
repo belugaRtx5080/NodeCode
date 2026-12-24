@@ -1,4 +1,4 @@
-use crate::camera3d::{key_translation, wrap_angle, OrbitCamera};
+use crate::camera3d::{key_translation, OrbitCamera};
 use crate::canvas::ViewportState;
 use egui::{PointerButton, Rect, Response, Ui};
 
@@ -25,8 +25,8 @@ pub fn apply_canvas_input(
             || (response.hovered() && (middle_down || secondary_down)));
     let pointer_delta = ui.input(|i| i.pointer.delta());
     if orbit_active {
-        state.target_yaw = wrap_angle(state.target_yaw + pointer_delta.x * 0.0075);
-        state.target_pitch = wrap_angle(state.target_pitch - pointer_delta.y * 0.006);
+        state.target_yaw += pointer_delta.x * 0.0075;
+        state.target_pitch -= pointer_delta.y * 0.006;
         ui.ctx().request_repaint();
     } else if primary_drag {
         let delta = response.drag_delta();

@@ -4,8 +4,10 @@ mod blocks3d;
 mod breadcrumbs;
 mod canvas;
 mod codegrid;
+mod codegrid3d;
 mod colormode;
 mod compare;
+mod compare_sidebar;
 mod compare_view;
 mod ffi;
 mod graphics;
@@ -148,7 +150,7 @@ impl eframe::App for NodeCodeApp {
                 .frame(panel_frame)
                 .show(ctx, |ui| {
                     if self.compare.active {
-                        compare::draw_compare_sidebar(ui, &mut self.compare, &self.panels.active_path);
+                        compare_sidebar::draw_compare_sidebar(ui, &mut self.compare, &self.panels.active_path);
                     } else {
                         draw_left_file_navigator(ui, idx, &mut self.panels, &mut self.viewport);
                     }
@@ -275,7 +277,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v1.3.0")
+            .with_title("NodeCode v1.4.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

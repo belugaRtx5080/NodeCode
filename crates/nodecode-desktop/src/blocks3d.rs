@@ -1,7 +1,8 @@
 use crate::camera3d::OrbitCamera;
 use crate::colormode::{dir_tile_palette, file_tile_palette, ColorMode};
 use crate::ffi::{fmt_u64_spaced, FileNode};
-use crate::lod::{draw_code_quad, DrawStats, MIN_VISIBLE_PX};
+use crate::codegrid3d::draw_code_grid_3d;
+use crate::lod::{DrawStats, MIN_VISIBLE_PX};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke};
 
 pub struct DirGeom {
@@ -206,7 +207,7 @@ pub fn draw_file_block(
         let wz = node.y + v * node.h;
         cam.project(wx, g.height, wz).map(|(p, _)| p)
     };
-    draw_code_quad(
+    draw_code_grid_3d(
         painter,
         g.top_bounds,
         node,

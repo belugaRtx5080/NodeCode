@@ -1,4 +1,4 @@
-use crate::camera3d::{fit_distance, key_translation, wrap_angle, OrbitCamera};
+use crate::camera3d::{fit_distance, key_translation, OrbitCamera};
 use crate::canvas::ViewportState;
 use crate::colormode::ColorMode;
 use crate::compare::CompareState;
@@ -26,8 +26,8 @@ fn handle_shared_input(ui: &mut Ui, response: &Response, rect: Rect, master: &mu
         && (secondary || middle || (response.hovered() && (middle_down || secondary_down)));
     let delta = ui.input(|i| i.pointer.delta());
     if orbit_active {
-        master.target_yaw = wrap_angle(master.target_yaw + delta.x * 0.0075);
-        master.target_pitch = wrap_angle(master.target_pitch - delta.y * 0.006);
+        master.target_yaw += delta.x * 0.0075;
+        master.target_pitch -= delta.y * 0.006;
         ui.ctx().request_repaint();
     } else if primary {
         let drag = response.drag_delta();

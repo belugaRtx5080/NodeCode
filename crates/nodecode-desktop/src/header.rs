@@ -120,7 +120,7 @@ pub fn draw_header(
         .show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.label(
-                    RichText::new("NodeCode v1.3.0")
+                    RichText::new("NodeCode v1.4.0")
                         .monospace()
                         .size(12.0)
                         .strong()

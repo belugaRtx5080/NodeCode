@@ -7,14 +7,14 @@ const COL_DIVIDER: Color32 = Color32::from_rgb(0x2C, 0x30, 0x3D);
 const ROW_BASE: Color32 = Color32::from_rgb(0x1B, 0x1E, 0x27);
 const GUTTER_TEXT: Color32 = Color32::from_rgb(0x4E, 0x53, 0x62);
 
-struct GridPlan {
-    cols: usize,
-    rows_per_col: usize,
-    line_h: f32,
-    col_w: f32,
+pub struct GridPlan {
+    pub cols: usize,
+    pub rows_per_col: usize,
+    pub line_h: f32,
+    pub col_w: f32,
 }
 
-fn digit_count(value: usize) -> usize {
+pub fn digit_count(value: usize) -> usize {
     let mut n = value.max(1);
     let mut digits = 1usize;
     while n >= 10 {
@@ -24,7 +24,7 @@ fn digit_count(value: usize) -> usize {
     digits
 }
 
-fn plan_grid(content: Rect, total_lines: usize, max_cols: usize) -> GridPlan {
+pub fn plan_grid(content: Rect, total_lines: usize, max_cols: usize) -> GridPlan {
     let total = total_lines.max(1);
     let width = content.width().max(1.0);
     let height = content.height().max(1.0);
@@ -47,7 +47,7 @@ fn plan_grid(content: Rect, total_lines: usize, max_cols: usize) -> GridPlan {
     }
 }
 
-fn line_strip_fraction(line: &str, max_cols: usize) -> (f32, f32) {
+pub fn line_strip_fraction(line: &str, max_cols: usize) -> (f32, f32) {
     let trimmed = line.trim_start();
     if trimmed.is_empty() {
         return (0.6, 0.05);
@@ -59,14 +59,14 @@ fn line_strip_fraction(line: &str, max_cols: usize) -> (f32, f32) {
     (start, len)
 }
 
-fn hash_fraction(index: usize) -> (f32, f32) {
+pub fn hash_fraction(index: usize) -> (f32, f32) {
     let h = index.wrapping_mul(2654435761) ^ (index >> 3);
     let start = ((h % 17) as f32) / 100.0;
     let len = 0.25 + (((h >> 8) % 65) as f32) / 100.0;
     (start, len.min(1.0 - start))
 }
 
-fn line_color(line: Option<&String>, index: usize) -> Color32 {
+pub fn line_color(line: Option<&String>, index: usize) -> Color32 {
     match line {
         Some(text) => {
             let c = syntax_color(text);
