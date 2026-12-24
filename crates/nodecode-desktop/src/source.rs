@@ -40,6 +40,12 @@ impl SourceCache {
         self.total_bytes
     }
 
+    pub fn peek(&self, path: &str) -> Option<&[String]> {
+        self.entries
+            .get(path)
+            .map(|entry| entry.lines.as_slice())
+    }
+
     pub fn clear(&mut self) {
         self.entries.clear();
         self.total_bytes = 0;

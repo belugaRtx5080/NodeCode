@@ -3,6 +3,7 @@ mod camera3d;
 mod blocks3d;
 mod breadcrumbs;
 mod canvas;
+mod code_overlay;
 mod codegrid;
 mod codegrid3d;
 mod colormode;
@@ -32,7 +33,7 @@ mod tiles;
 mod viewport_input;
 
 use canvas::{
-    draw_code_canvas, draw_preparing_canvas, ViewportState, WORLD_HEIGHT, WORLD_WIDTH,
+    draw_code_canvas, draw_preparing_canvas, world_dims_for_viewport, ViewportState,
 };
 use eframe::egui;
 use egui::{RichText, Stroke, Vec2};
@@ -104,6 +105,7 @@ impl NodeCodeApp {
         let progress = Arc::clone(&self.progress);
         let init_ms = self.window_init_ms;
         let area_all = self.header.area_all;
+        let layout_dims = world_dims_for_viewport(self.viewport.last_layout_size);
         std::thread::spawn(move || {
             let user = Arc::as_ptr(&progress) as *mut c_void;
             if let Ok(mut guard) = idx_clone.lock() {
@@ -118,8 +120,8 @@ impl NodeCodeApp {
                     guard.total_code_lines + guard.total_comment_lines + guard.total_blank_lines;
                 progress.start_layout(guard.node_count as u64, total_lines);
                 guard.compute_layout_with_progress(
-                    WORLD_WIDTH,
-                    WORLD_HEIGHT,
+                    layout_dims.x,
+                    layout_dims.y,
                     area_all,
                     Some(prep_overlay::progress_callback),
                     user,
@@ -201,10 +203,16 @@ impl eframe::App for NodeCodeApp {
                     breadcrumbs::handle_breadcrumb_keys(ui, idx.nodes_slice(), &mut self.viewport);
                     let avail = ui.available_size();
                     self.viewport.last_layout_size = avail;
-                    if self.viewport.layout_dirty && idx.node_count > 0 {
-                        idx.compute_layout_area(WORLD_WIDTH, WORLD_HEIGHT, self.header.area_all);
-                        self.viewport.layout_dirty = false;
-                        self.viewport.world_fitted = false;
+                    if idx.node_count > 0 {
+                        let target = world_dims_for_viewport(avail);
+                        let mismatch = idx.nodes_slice().first().map_or(false, |root| {
+                            (root.w - target.x).abs() > 0.5 || (root.h - target.y).abs() > 0.5
+                        });
+                        if self.viewport.layout_dirty || (!self.viewport.world_fitted && mismatch) {
+                            idx.compute_layout_area(target.x, target.y, self.header.area_all);
+                            self.viewport.layout_dirty = false;
+                            self.viewport.world_fitted = false;
+                        }
                     }
                     draw_code_canvas(ui, idx, &mut self.viewport);
                 } else {
@@ -279,7 +287,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v2.7.0")
+            .with_title("NodeCode v2.8.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

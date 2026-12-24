@@ -135,9 +135,8 @@ pub fn draw_scene_2d(
             Pos2::new(inset, inset),
             Vec2::new((sw - inset * 2.0).max(0.0), (sh - inset * 2.0).max(0.0)),
         );
-        let want_source = sw >= 90.0
-            && sh >= 24.0
-            && estimate_font_size(node, zoom, content) >= 6.0;
+        let font_size = estimate_font_size(node, zoom, content);
+        let want_source = sw >= 64.0 && font_size >= 6.0;
         let code_lines: &[String] = if want_source {
             let path_str = node.path_str();
             state.source_cache.lines(&path_str)

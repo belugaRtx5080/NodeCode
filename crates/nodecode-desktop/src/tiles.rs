@@ -38,31 +38,42 @@ pub fn draw_directory_header(
     zoom: f32,
     node: &FileNode,
 ) {
-    let header_h = (DIR_HEADER_WORLD_H * zoom).clamp(0.0, sh);
-    if sw >= 64.0 && sh >= 18.0 && header_h >= 8.0 {
-        let header_rect = Rect::from_min_size(node_rect.min, Vec2::new(sw, header_h));
-        painter.rect_filled(header_rect, 0.0, Color32::from_rgb(0x1A, 0x1D, 0x24));
-        painter.line_segment(
-            [header_rect.left_bottom(), header_rect.right_bottom()],
-            Stroke::new(1.0_f32, BORDER),
-        );
-        let total_loc = node.code_lines + node.comment_lines + node.blank_lines;
-        let label = format!(
-            "{}  |  {} loc  |  {}",
-            node.name_str(),
-            fmt_u64_spaced(total_loc),
-            fmt_mb_spaced(node.bytes)
-        );
-        let clip = header_rect.intersect(painter.clip_rect());
-        let font_size = (7.5 * zoom).clamp(7.5, 11.5);
-        painter.with_clip_rect(clip).text(
-            Pos2::new(header_rect.min.x + 4.0, header_rect.center().y),
-            Align2::LEFT_CENTER,
-            label,
-            FontId::monospace(font_size),
-            Color32::from_rgb(0xD6, 0xDA, 0xE6),
-        );
+    if sw < 48.0 || sh < 16.0 {
+        return;
     }
+    let header_h = (DIR_HEADER_WORLD_H * zoom).clamp(11.0, 20.0).min(sh).round();
+    if header_h < 8.0 {
+        return;
+    }
+    let header_rect = Rect::from_min_size(node_rect.min, Vec2::new(sw, header_h));
+    let clip = header_rect
+        .intersect(node_rect)
+        .intersect(painter.clip_rect());
+    if !clip.is_positive() {
+        return;
+    }
+    let clipped = painter.with_clip_rect(clip);
+    clipped.rect_filled(header_rect, 0.0, Color32::from_rgb(0x1A, 0x1D, 0x24));
+    let separator = Rect::from_min_size(
+        Pos2::new(header_rect.min.x, header_rect.max.y - 1.0),
+        Vec2::new(header_rect.width().max(1.0), 1.0),
+    );
+    clipped.rect_filled(separator, 0.0, BORDER);
+    let total_loc = node.code_lines + node.comment_lines + node.blank_lines;
+    let label = format!(
+        "{}  |  {} loc  |  {}",
+        node.name_str(),
+        fmt_u64_spaced(total_loc),
+        fmt_mb_spaced(node.bytes)
+    );
+    let font_size = (7.5 * zoom).clamp(7.5, 10.5);
+    clipped.text(
+        Pos2::new(header_rect.min.x + 4.0, header_rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        FontId::monospace(font_size),
+        Color32::from_rgb(0xD6, 0xDA, 0xE6),
+    );
 }
 
 pub fn draw_file_tile(

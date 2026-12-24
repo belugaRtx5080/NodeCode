@@ -17,6 +17,16 @@ pub const WORLD_HEIGHT: f32 = 2560.0;
 const MIN_CAM_DISTANCE: f32 = 35.0;
 const MAX_CAM_DISTANCE: f32 = 25_000.0;
 
+pub fn world_dims_for_viewport(viewport: Vec2) -> Vec2 {
+    let vp = if viewport.x > 16.0 && viewport.y > 16.0 {
+        viewport
+    } else {
+        Vec2::new(910.0, 850.0)
+    };
+    let aspect = (vp.x / vp.y).clamp(0.1, 16.0);
+    Vec2::new(WORLD_WIDTH, WORLD_WIDTH / aspect)
+}
+
 pub struct ViewportState {
     pub is_3d: bool,
     pub zoom: f32,
@@ -90,9 +100,7 @@ impl ViewportState {
         if world_w <= 0.0 || world_h <= 0.0 || viewport_size.x <= 1.0 || viewport_size.y <= 1.0 {
             return;
         }
-        let z = (viewport_size.x / world_w)
-            .min(viewport_size.y / world_h)
-            * 0.96;
+        let z = (viewport_size.x / world_w).min(viewport_size.y / world_h);
         self.zoom = z;
         self.target_zoom = z;
         self.pan = Vec2::new(

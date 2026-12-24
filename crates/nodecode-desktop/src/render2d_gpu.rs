@@ -1,9 +1,10 @@
 use crate::canvas::ViewportState;
+use crate::code_overlay::draw_medium_strips;
 use crate::codegrid::{draw_text_overlay, estimate_font_size};
 use crate::colormode::{dir_tile_palette, file_tile_palette, node_depth};
 use crate::ffi::{FileNode, ProjectIndex};
 use crate::gpu_canvas::{density_seed, normalized_color, paint_instances, GpuTileInstance};
-use crate::lod::DrawStats;
+use crate::lod::{DrawStats, MAX_FRAME_PRIMITIVES};
 use crate::navigation::in_focus_subtree;
 use crate::tiles::draw_directory_header;
 use egui::{Painter, Pos2, Rect, Vec2};
@@ -39,9 +40,16 @@ pub fn draw_scene_2d_gpu(
     let vx = -pan.x / zoom;
     let vy = -pan.y / zoom;
     let found = index.query_visible(vx, vy, vw, vh, zoom, zoom, &mut query_buf);
-    query_buf[..found].sort_unstable();
+    query_buf[..found].sort_unstable_by(|&a, &b| {
+        let area_a = nodes.get(a as usize).map_or(0.0, |n| n.w * n.h);
+        let area_b = nodes.get(b as usize).map_or(0.0, |n| n.w * n.h);
+        area_b
+            .partial_cmp(&area_a)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.cmp(&b))
+    });
     let mut instances: Vec<GpuTileInstance> = Vec::new();
-    let mut drawn: Vec<usize> = Vec::new();
+    let mut overlays: Vec<usize> = Vec::new();
     for &raw_idx in &query_buf[..found] {
         if stats.exhausted() {
             break;
@@ -127,22 +135,48 @@ pub fn draw_scene_2d_gpu(
             density_seed: density_seed(idx, node.bytes, node.total_lines as u64),
             selected: if selected { 1.0 } else { 0.0 },
         });
-        drawn.push(idx);
+        overlays.push(idx);
         count += 1;
         stats.code_strips += 4;
     }
     paint_instances(painter, rect, instances);
-    for idx in drawn {
+    overlays.sort_unstable_by(|&a, &b| {
+        let area_a = nodes[a].w * nodes[a].h;
+        let area_b = nodes[b].w * nodes[b].h;
+        area_b
+            .partial_cmp(&area_a)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.cmp(&b))
+    });
+    let mut header_count = 0usize;
+    for &idx in &overlays {
         let node = &nodes[idx];
+        if node.is_dir && node.w * zoom >= 48.0 && node.h * zoom >= 16.0 {
+            header_count += 1;
+        }
+    }
+    let reserve = (header_count * 3).min(MAX_FRAME_PRIMITIVES / 4);
+    let full_limit = stats.limit;
+    stats.limit = MAX_FRAME_PRIMITIVES
+        .saturating_sub(reserve)
+        .max(stats.primitives);
+    for &idx in &overlays {
+        if stats.exhausted() {
+            break;
+        }
+        let node = &nodes[idx];
+        if node.is_dir {
+            continue;
+        }
         let sw = node.w * zoom;
         let sh = node.h * zoom;
+        if sw <= 1.0 || sh <= 1.0 {
+            continue;
+        }
         let sx = rect.min.x + pan.x + node.x * zoom;
         let sy = rect.min.y + pan.y + node.y * zoom;
         let node_rect = Rect::from_min_size(Pos2::new(sx, sy), Vec2::new(sw, sh));
-        if node.is_dir {
-            if stats.consume(2) {
-                draw_directory_header(painter, node_rect, sw, sh, zoom, node);
-            }
+        if !rect.intersects(node_rect) {
             continue;
         }
         let inset = 2.0 * zoom;
@@ -150,14 +184,52 @@ pub fn draw_scene_2d_gpu(
             node_rect.min + Vec2::splat(inset),
             Vec2::new((sw - inset * 2.0).max(0.0), (sh - inset * 2.0).max(0.0)),
         );
-        let want_source = sw >= 90.0
-            && sh >= 24.0
-            && estimate_font_size(node, zoom, content) >= 6.0;
-        if want_source {
+        if content.width() <= 1.0 || content.height() <= 1.0 {
+            continue;
+        }
+        let font_size = estimate_font_size(node, zoom, content);
+        if font_size >= 6.0 && sw >= 64.0 {
             let path_str = node.path_str();
             let lines = state.source_cache.lines(&path_str);
-            draw_text_overlay(painter, content, node, zoom, lines, stats);
+            if !lines.is_empty() {
+                draw_text_overlay(painter, content, node, zoom, lines, stats);
+            } else {
+                draw_medium_strips(painter, content, node, zoom, None, stats);
+            }
+        } else if font_size < 6.0 && sw >= 18.0 && sh >= 12.0 {
+            let resident = if state.source_cache.len() > 0 {
+                let path_str = node.path_str();
+                state.source_cache.peek(&path_str)
+            } else {
+                None
+            };
+            draw_medium_strips(painter, content, node, zoom, resident, stats);
         }
+    }
+    stats.limit = full_limit;
+    for &idx in &overlays {
+        if stats.exhausted() {
+            break;
+        }
+        let node = &nodes[idx];
+        if !node.is_dir {
+            continue;
+        }
+        let sw = node.w * zoom;
+        let sh = node.h * zoom;
+        if sw < 48.0 || sh < 16.0 {
+            continue;
+        }
+        let sx = rect.min.x + pan.x + node.x * zoom;
+        let sy = rect.min.y + pan.y + node.y * zoom;
+        let node_rect = Rect::from_min_size(Pos2::new(sx, sy), Vec2::new(sw, sh));
+        if !rect.intersects(node_rect) {
+            continue;
+        }
+        if !stats.consume(3) {
+            break;
+        }
+        draw_directory_header(painter, node_rect, sw, sh, zoom, node);
     }
     state.query_buf = query_buf;
     (count, focus_target)

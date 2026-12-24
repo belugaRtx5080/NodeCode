@@ -109,7 +109,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     };
     let mut spans = vec![
         Span::styled(
-            " NodeCode TUI v2.7.0 ",
+            " NodeCode TUI v2.8.0 ",
             Style::default()
                 .fg(TEXT)
                 .bg(ACCENT)

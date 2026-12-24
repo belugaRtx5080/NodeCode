@@ -4,16 +4,28 @@ pub const FONT_CHAR_RATIO: f32 = 0.60;
 pub const MIN_VISIBLE_PX: f32 = 3.0;
 pub const MAX_FRAME_PRIMITIVES: usize = 12_000;
 
-#[derive(Default, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct DrawStats {
     pub code_strips: usize,
     pub text_lines: usize,
     pub primitives: usize,
+    pub limit: usize,
+}
+
+impl Default for DrawStats {
+    fn default() -> Self {
+        Self {
+            code_strips: 0,
+            text_lines: 0,
+            primitives: 0,
+            limit: MAX_FRAME_PRIMITIVES,
+        }
+    }
 }
 
 impl DrawStats {
     pub fn consume(&mut self, count: usize) -> bool {
-        if self.primitives + count > MAX_FRAME_PRIMITIVES {
+        if self.primitives + count > self.limit {
             return false;
         }
         self.primitives += count;
@@ -21,7 +33,7 @@ impl DrawStats {
     }
 
     pub fn exhausted(&self) -> bool {
-        self.primitives >= MAX_FRAME_PRIMITIVES
+        self.primitives >= self.limit
     }
 }
 
