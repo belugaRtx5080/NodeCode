@@ -1,7 +1,7 @@
 use crate::codegrid::draw_code_grid;
 use crate::colormode::{dir_tile_palette, file_tile_palette, ColorMode};
 use crate::ffi::{fmt_mb_spaced, fmt_u64_spaced, FileNode};
-use crate::lod::{draw_placeholder, DrawStats, MIN_VISIBLE_PX};
+use crate::lod::DrawStats;
 use crate::theme::BORDER;
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
@@ -30,7 +30,7 @@ pub fn draw_directory_tile(
     let header_h = (DIR_HEADER_WORLD_H * zoom).clamp(0.0, sh);
     if sw >= 64.0 && sh >= 18.0 && header_h >= 8.0 {
         let header_rect = Rect::from_min_size(node_rect.min, Vec2::new(sw, header_h));
-        painter.rect_filled(header_rect, 0.0, Color32::from_rgb(0x17, 0x1A, 0x21));
+        painter.rect_filled(header_rect, 0.0, Color32::from_rgb(0x1A, 0x1D, 0x24));
         painter.line_segment(
             [header_rect.left_bottom(), header_rect.right_bottom()],
             Stroke::new(1.0_f32, BORDER),
@@ -49,7 +49,7 @@ pub fn draw_directory_tile(
             Align2::LEFT_CENTER,
             label,
             FontId::monospace(font_size),
-            Color32::from_rgb(0xB8, 0xBD, 0xCC),
+            Color32::from_rgb(0xD6, 0xDA, 0xE6),
         );
     }
 }
@@ -89,8 +89,7 @@ pub fn draw_file_tile(
         Stroke::new(1.0_f32, border_col),
         StrokeKind::Middle,
     );
-    if sw < MIN_VISIBLE_PX || sh < MIN_VISIBLE_PX {
-        draw_placeholder(painter, node_rect, selected);
+    if sw <= 1.0 || sh <= 1.0 {
         return;
     }
     painter.line_segment(

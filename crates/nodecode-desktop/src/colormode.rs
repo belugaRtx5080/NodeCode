@@ -57,12 +57,12 @@ fn density_level(node: &FileNode) -> f32 {
 }
 
 const DEPTH_STEPS: [(u8, u8, u8); 6] = [
-    (0x19, 0x1B, 0x30),
-    (0x1F, 0x22, 0x3A),
-    (0x25, 0x28, 0x42),
-    (0x2B, 0x2F, 0x4A),
-    (0x30, 0x35, 0x52),
-    (0x34, 0x39, 0x5C),
+    (0x19, 0x1B, 0x22),
+    (0x1E, 0x21, 0x29),
+    (0x23, 0x26, 0x2F),
+    (0x28, 0x2C, 0x36),
+    (0x2E, 0x32, 0x3E),
+    (0x34, 0x39, 0x46),
 ];
 
 fn depth_step(depth: usize) -> (u8, u8, u8) {
@@ -85,18 +85,18 @@ fn mode_base(
         }
         ColorMode::Density => {
             let level = density_level(node);
-            let mut fill = lerp_rgb((0x19, 0x1B, 0x30), (0x5C, 0x64, 0x80), level);
-            let accent = lerp_rgb((0x34, 0x39, 0x5C), (0xE6, 0xE8, 0xF0), level);
+            let mut fill = lerp_rgb((0x19, 0x1B, 0x22), (0x45, 0x4B, 0x5A), level);
+            let accent = lerp_rgb((0x34, 0x39, 0x46), (0xD6, 0xDA, 0xE6), level);
             if selected {
                 fill = mix_color(
                     (fill.r(), fill.g(), fill.b()),
-                    Color32::from_rgb(0xC8, 0xCC, 0xD8),
-                    0.18,
+                    Color32::from_rgb(0xB8, 0xBE, 0xCE),
+                    0.16,
                 );
             } else if hovered {
                 fill = mix_color(
                     (fill.r(), fill.g(), fill.b()),
-                    Color32::from_rgb(0xA8, 0xAE, 0xC0),
+                    Color32::from_rgb(0x9A, 0xA0, 0xB2),
                     0.10,
                 );
             }
@@ -105,13 +105,13 @@ fn mode_base(
             } else if hovered {
                 mix_color(
                     (accent.r(), accent.g(), accent.b()),
-                    Color32::from_rgb(0xE6, 0xE8, 0xF0),
-                    0.35,
+                    Color32::from_rgb(0xD6, 0xDA, 0xE6),
+                    0.30,
                 )
             } else {
                 mix_color(
                     (accent.r(), accent.g(), accent.b()),
-                    Color32::from_rgb(0x28, 0x2A, 0x46),
+                    Color32::from_rgb(0x26, 0x29, 0x33),
                     0.35,
                 )
             };
@@ -121,22 +121,22 @@ fn mode_base(
             let step = depth_step(depth);
             let fill = lerp_rgb(
                 step,
-                (0x4C, 0x53, 0x74),
+                (0x4A, 0x50, 0x5E),
                 if selected {
-                    0.30
+                    0.28
                 } else if hovered {
-                    0.15
+                    0.14
                 } else {
                     0.0
                 },
             );
-            let accent = mix_color(step, Color32::from_rgb(0xE6, 0xE8, 0xF0), 0.48);
+            let accent = mix_color(step, Color32::from_rgb(0xD6, 0xDA, 0xE6), 0.42);
             let stroke = if selected {
-                mix_color(step, Color32::from_rgb(0xE6, 0xE8, 0xF0), 0.62)
+                mix_color(step, Color32::from_rgb(0xD6, 0xDA, 0xE6), 0.56)
             } else if hovered {
-                mix_color(step, Color32::from_rgb(0xB8, 0xBD, 0xCC), 0.42)
+                mix_color(step, Color32::from_rgb(0xB0, 0xB6, 0xC6), 0.38)
             } else {
-                mix_color(step, Color32::from_rgb(0x8A, 0x8F, 0xA8), 0.26)
+                mix_color(step, Color32::from_rgb(0x9A, 0xA0, 0xB2), 0.22)
             };
             (fill, stroke, accent)
         }
@@ -156,11 +156,11 @@ pub fn file_tile_palette(
     let (mut fill, mut stroke, mut accent) =
         mode_base(node, lang_name, mode, depth, selected, hovered);
     if !matches_search {
-        fill = Color32::from_rgb(0x11, 0x12, 0x16);
-        stroke = Color32::from_rgb(0x1C, 0x1E, 0x26);
-        accent = mix_color((0x30, 0x32, 0x3A), accent, 0.35);
+        fill = Color32::from_rgb(0x14, 0x16, 0x1A);
+        stroke = Color32::from_rgb(0x1E, 0x20, 0x28);
+        accent = mix_color((0x30, 0x33, 0x3C), accent, 0.30);
     } else if has_search {
-        stroke = Color32::from_rgb(0x6C, 0x76, 0x90);
+        stroke = Color32::from_rgb(0x6C, 0x76, 0x8C);
     }
     (fill, stroke, accent)
 }
@@ -175,37 +175,37 @@ pub fn dir_tile_palette(
         let step = depth_step(depth);
         let fill = lerp_rgb(
             step,
-            (0x56, 0x5E, 0x80),
+            (0x4A, 0x50, 0x60),
             if selected {
-                0.42
+                0.36
             } else if hovered {
-                0.20
+                0.18
             } else {
                 0.0
             },
         );
         let stroke = if selected {
-            mix_color(step, Color32::from_rgb(0xE6, 0xE8, 0xF0), 0.58)
+            mix_color(step, Color32::from_rgb(0xD6, 0xDA, 0xE6), 0.52)
         } else if hovered {
-            mix_color(step, Color32::from_rgb(0xB8, 0xBD, 0xCC), 0.40)
+            mix_color(step, Color32::from_rgb(0xB0, 0xB6, 0xC6), 0.38)
         } else {
-            mix_color(step, Color32::from_rgb(0x8A, 0x8F, 0xA8), 0.24)
+            mix_color(step, Color32::from_rgb(0x9A, 0xA0, 0xB2), 0.20)
         };
         return (fill, stroke);
     }
     let fill = if selected {
-        Color32::from_rgb(0x1B, 0x1E, 0x26)
+        Color32::from_rgb(0x1C, 0x1F, 0x27)
     } else if hovered {
-        Color32::from_rgb(0x16, 0x19, 0x20)
+        Color32::from_rgb(0x18, 0x1A, 0x21)
     } else {
-        Color32::from_rgb(0x13, 0x15, 0x1B)
+        Color32::from_rgb(0x16, 0x18, 0x1D)
     };
     let stroke = if selected {
         Color32::from_rgb(0x4C, 0x55, 0x6A)
     } else if hovered {
         Color32::from_rgb(0x33, 0x38, 0x46)
     } else {
-        Color32::from_rgb(0x24, 0x27, 0x30)
+        Color32::from_rgb(0x26, 0x29, 0x33)
     };
     (fill, stroke)
 }

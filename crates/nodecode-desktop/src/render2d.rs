@@ -40,12 +40,10 @@ pub fn draw_scene_2d(
         let sy = rect.min.y + pan.y + node.y * zoom;
         let node_rect = Rect::from_min_size(Pos2::new(sx, sy), Vec2::new(sw, sh));
         if !rect.intersects(node_rect) {
-            continue;
-        }
-        if sw < MIN_VISIBLE_PX || sh < MIN_VISIBLE_PX {
-            let selected = state.selected_node == Some(idx);
-            draw_placeholder(painter, node_rect, selected);
-            count += 1;
+            if sw < MIN_VISIBLE_PX || sh < MIN_VISIBLE_PX {
+                let selected = state.selected_node == Some(idx);
+                draw_placeholder(painter, node_rect, selected);
+            }
             continue;
         }
         let is_hovered = hover_pos.map(|hp| node_rect.contains(hp)).unwrap_or(false);

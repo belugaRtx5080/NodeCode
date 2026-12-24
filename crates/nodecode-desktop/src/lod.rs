@@ -33,9 +33,9 @@ pub fn syntax_color(line: &str) -> Color32 {
     } else if IMPORT_PREFIXES.iter().any(|k| t.starts_with(k)) {
         Color32::from_rgb(0x86, 0x93, 0xA8)
     } else if t.starts_with('"') || t.starts_with('\'') {
-        Color32::from_rgb(0xA3, 0xA8, 0x9A)
+        Color32::from_rgb(0xA1, 0xA8, 0x9E)
     } else {
-        Color32::from_rgb(0xC2, 0xC7, 0xD2)
+        Color32::from_rgb(0xC6, 0xCB, 0xD8)
     }
 }
 
@@ -45,9 +45,9 @@ pub fn draw_placeholder(painter: &Painter, rect: Rect, selected: bool) {
         return;
     }
     let fill = if selected {
-        Color32::from_rgb(0x3A, 0x40, 0x56)
+        Color32::from_rgb(0x32, 0x36, 0x44)
     } else {
-        Color32::from_rgb(0x25, 0x29, 0x36)
+        Color32::from_rgb(0x20, 0x23, 0x2B)
     };
     painter.with_clip_rect(clip).rect_filled(rect, 0.0, fill);
 }

@@ -72,7 +72,7 @@ pub fn draw_left_file_navigator(
             );
             if selected {
                 ui.painter()
-                    .rect_filled(rect, 0.0, Color32::from_rgb(0x2A, 0x2F, 0x4C));
+                    .rect_filled(rect, 0.0, Color32::from_rgb(0x26, 0x2A, 0x36));
             } else if response.hovered() {
                 ui.painter().rect_filled(rect, 0.0, BG_CONTROL_HOVER);
             }

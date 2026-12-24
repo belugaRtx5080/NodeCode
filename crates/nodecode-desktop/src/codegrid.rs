@@ -3,9 +3,11 @@ use crate::lod::{syntax_color, DrawStats};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke};
 
 const MAX_GRID_LINES: usize = 1024;
-const COL_DIVIDER: Color32 = Color32::from_rgb(0x2C, 0x30, 0x3D);
-const ROW_BASE: Color32 = Color32::from_rgb(0x1B, 0x1E, 0x27);
-const GUTTER_TEXT: Color32 = Color32::from_rgb(0x4E, 0x53, 0x62);
+const COL_DIVIDER: Color32 = Color32::from_rgb(0x23, 0x26, 0x30);
+fn hairline_color() -> Color32 {
+    Color32::from_rgba_unmultiplied(0x7E, 0x89, 0xA3, 42)
+}
+const GUTTER_TEXT: Color32 = Color32::from_rgb(0x62, 0x68, 0x78);
 
 pub struct GridPlan {
     pub cols: usize,
@@ -50,7 +52,7 @@ pub fn plan_grid(content: Rect, total_lines: usize, max_cols: usize) -> GridPlan
 pub fn line_strip_fraction(line: &str, max_cols: usize) -> (f32, f32) {
     let trimmed = line.trim_start();
     if trimmed.is_empty() {
-        return (0.6, 0.05);
+        return (0.0, 0.0);
     }
     let indent = line.chars().count().saturating_sub(trimmed.chars().count());
     let max_c = max_cols.max(16) as f32;
@@ -66,20 +68,17 @@ pub fn hash_fraction(index: usize) -> (f32, f32) {
     (start, len.min(1.0 - start))
 }
 
-pub fn line_color(line: Option<&String>, index: usize) -> Color32 {
+pub fn line_color(line: Option<&String>, _index: usize) -> Color32 {
     match line {
         Some(text) => {
             let c = syntax_color(text);
-            Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 205)
+            Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 220)
         }
-        None => {
-            let mix = 0x46 + ((index * 17) % 0x22) as u8;
-            Color32::from_rgba_unmultiplied(mix, mix + 4, mix + 14, 150)
-        }
+        None => hairline_color(),
     }
 }
 
-fn draw_strip_row(
+fn draw_hairline_row(
     clipped: &Painter,
     x0: f32,
     y0: f32,
@@ -87,29 +86,20 @@ fn draw_strip_row(
     plan: &GridPlan,
     start: f32,
     len: f32,
-    color: Color32,
-    ghost: bool,
 ) {
-    let bar_h = (row_h * 0.58).clamp(0.6, 3.0);
-    let base_top = y0 + (row_h - bar_h) * 0.5;
+    if len <= 0.0001 {
+        return;
+    }
     let pad_x = (plan.col_w * 0.06).clamp(0.5, 2.5);
     let usable = (plan.col_w - pad_x * 2.0).max(0.5);
-    let base_rect = Rect::from_min_size(Pos2::new(x0 + pad_x, base_top), egui::Vec2::new(usable, bar_h));
-    let base_alpha = if ghost { 70 } else { 255 };
-    clipped.rect_filled(
-        base_rect,
-        0.0,
-        Color32::from_rgba_unmultiplied(ROW_BASE.r(), ROW_BASE.g(), ROW_BASE.b(), base_alpha),
-    );
     let sx = x0 + pad_x + usable * start;
-    let sw = (usable * len).max(0.8).min((x0 + pad_x + usable - sx).max(0.8));
-    let strip_rect = Rect::from_min_size(Pos2::new(sx, base_top), egui::Vec2::new(sw, bar_h));
-    if ghost {
-        let c = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 55);
-        clipped.rect_filled(strip_rect, 0.0, c);
-    } else {
-        clipped.rect_filled(strip_rect, 0.0, color);
-    }
+    let sw = (usable * len).max(1.0).min((x0 + pad_x + usable - sx).max(1.0));
+    let top = y0 + (row_h - 1.0) * 0.5;
+    clipped.rect_filled(
+        Rect::from_min_size(Pos2::new(sx, top), egui::Vec2::new(sw, 1.0)),
+        0.0,
+        hairline_color(),
+    );
 }
 
 fn draw_strips(
@@ -140,38 +130,15 @@ fn draw_strips(
         }
         for row in 0..plan.rows_per_col {
             let line_idx = col * plan.rows_per_col + row;
-            let y0 = content.min.y + row as f32 * plan.line_h;
             if line_idx >= total {
-                let (start, len) = hash_fraction(line_idx);
-                draw_strip_row(
-                    &clipped,
-                    x0,
-                    y0,
-                    plan.line_h,
-                    plan,
-                    start,
-                    len,
-                    Color32::from_rgb(0x3E, 0x44, 0x55),
-                    true,
-                );
-                continue;
+                break;
             }
-            let line = lines.get(line_idx);
-            let (start, len) = match line {
-                Some(text) => line_strip_fraction(text, max_cols),
-                None => hash_fraction(line_idx),
+            let y0 = content.min.y + row as f32 * plan.line_h;
+            let Some(text) = lines.get(line_idx) else {
+                continue;
             };
-            draw_strip_row(
-                &clipped,
-                x0,
-                y0,
-                plan.line_h,
-                plan,
-                start,
-                len,
-                line_color(line, line_idx),
-                false,
-            );
+            let (start, len) = line_strip_fraction(text, max_cols);
+            draw_hairline_row(&clipped, x0, y0, plan.line_h, plan, start, len);
             stats.code_strips += 1;
         }
     }
@@ -188,8 +155,8 @@ fn draw_text_grid(
     digits: usize,
     stats: &mut DrawStats,
 ) {
-    let font = FontId::monospace(font_size.max(4.0));
-    let num_font = FontId::monospace((font_size * 0.86).max(3.5));
+    let font = FontId::monospace(font_size.max(5.5));
+    let num_font = FontId::monospace((font_size * 0.86).max(4.5));
     let gutter_cols = digits as f32 + 1.0;
     let gutter_w = gutter_cols * char_w;
     let max_chars =
@@ -238,26 +205,6 @@ fn draw_text_grid(
                     stats.text_lines += 1;
                 }
                 stats.code_strips += 1;
-            } else {
-                let (start, len) = hash_fraction(line_idx);
-                let bar_h = (plan.line_h * 0.45).clamp(0.6, 2.2);
-                let pad_x = (plan.col_w * 0.06).clamp(0.5, 2.5);
-                let usable = (plan.col_w - pad_x * 2.0).max(0.5);
-                let base_top = center_y - bar_h * 0.5;
-                clipped.rect_filled(
-                    Rect::from_min_size(Pos2::new(x0 + pad_x, base_top), egui::Vec2::new(usable, bar_h)),
-                    0.0,
-                    ROW_BASE,
-                );
-                clipped.rect_filled(
-                    Rect::from_min_size(
-                        Pos2::new(x0 + pad_x + usable * start, base_top),
-                        egui::Vec2::new((usable * len).max(0.8), bar_h),
-                    ),
-                    0.0,
-                    line_color(None, line_idx),
-                );
-                stats.code_strips += 1;
             }
         }
     }
@@ -292,7 +239,7 @@ pub fn draw_code_grid(
     let chars = text_cols + digits as f32 + 1.0 + 0.5;
     let char_w = plan.col_w / chars;
     let font_size = (plan.line_h * 0.82).min(char_w / 0.60);
-    if plan.line_h >= 4.2 && font_size >= 4.0 {
+    if font_size >= 5.5 {
         draw_text_grid(
             painter, content, &plan, total, lines, char_w, font_size, digits, stats,
         );
