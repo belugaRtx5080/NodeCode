@@ -1,6 +1,11 @@
 mod app;
 mod ffi;
+mod navigation;
+mod theme;
+mod tile_render;
+mod treemap_tui;
 mod ui;
+mod ui_panels;
 
 use app::App;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -12,7 +17,6 @@ use ffi::{now_ms, ProjectIndex};
 use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
 use std::io;
-use std::time::Duration;
 
 fn handle_key(app: &mut App, key: KeyEvent) {
     if app.search_mode {
@@ -21,35 +25,37 @@ fn handle_key(app: &mut App, key: KeyEvent) {
             KeyCode::Esc => app.close_search(false),
             KeyCode::Backspace => {
                 app.search_query.pop();
-                app.selected = 0;
                 app.rebuild_rows();
             }
             KeyCode::Char(c)
                 if !key.modifiers.contains(KeyModifiers::CONTROL) && !c.is_control() =>
             {
                 app.search_query.push(c);
-                app.selected = 0;
                 app.rebuild_rows();
             }
             _ => {}
         }
         return;
     }
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('c' | 'C'))
+    {
+        app.running = false;
+        return;
+    }
     match key.code {
         KeyCode::Char('q') => app.running = false,
         KeyCode::Char('/') => app.open_search(),
-        KeyCode::Char('j') | KeyCode::Down => app.move_selection(1),
-        KeyCode::Char('k') | KeyCode::Up => app.move_selection(-1),
+        KeyCode::Char('h') | KeyCode::Left => app.move_tile(-1, 0),
+        KeyCode::Char('l') | KeyCode::Right => app.move_tile(1, 0),
+        KeyCode::Char('k') | KeyCode::Up => app.move_tile(0, -1),
+        KeyCode::Char('j') | KeyCode::Down => app.move_tile(0, 1),
         KeyCode::Enter => app.drill_down(),
         KeyCode::Backspace => app.step_up(),
-        KeyCode::Tab => app.toggle_panel(),
-        KeyCode::Esc => {
-            if !app.search_query.is_empty() {
-                app.search_query.clear();
-                app.selected = 0;
-                app.rebuild_rows();
-            }
-        }
+        KeyCode::Tab => app.toggle_full_map(),
+        KeyCode::PageUp => app.scroll_metrics(-5),
+        KeyCode::PageDown => app.scroll_metrics(5),
+        KeyCode::Esc => app.clear_filter(),
         _ => {}
     }
 }
@@ -69,28 +75,25 @@ fn main() -> io::Result<()> {
     index.telemetry.total_ms += init_ms;
     index.compute_layout(1280.0, 800.0);
     let mut app = App::new(index);
-    let loop_result = run_loop(&mut terminal, &mut app);
+    terminal.draw(|frame| ui::draw(frame, &mut app))?;
+    while app.running {
+        match event::read()? {
+            Event::Key(key)
+                if key.kind == KeyEventKind::Press || key.kind == KeyEventKind::Repeat =>
+            {
+                handle_key(&mut app, key);
+                if app.running {
+                    terminal.draw(|frame| ui::draw(frame, &mut app))?;
+                }
+            }
+            Event::Resize(_, _) => {
+                terminal.draw(|frame| ui::draw(frame, &mut app))?;
+            }
+            _ => {}
+        }
+    }
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
     terminal.show_cursor()?;
-    loop_result
-}
-
-fn run_loop(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
-    app: &mut App,
-) -> io::Result<()> {
-    while app.running {
-        terminal.draw(|frame| ui::draw(frame, app))?;
-        if event::poll(Duration::from_millis(250))? {
-            if let Event::Key(key) = event::read()? {
-                if key.kind == KeyEventKind::Press
-                    || key.kind == KeyEventKind::Repeat
-                {
-                    handle_key(app, key);
-                }
-            }
-        }
-    }
     Ok(())
 }
