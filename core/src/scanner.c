@@ -5,12 +5,11 @@
 #include <stdio.h>
 #include <dirent.h>
 #include <sys/stat.h>
-#include <sys/mman.h>
-#include <fcntl.h>
 #include <unistd.h>
-#include <ctype.h>
+#include <pthread.h>
 
 #define MAX_SCAN_FILE_BYTES (8ULL * 1024ULL * 1024ULL)
+#define INITIAL_NODE_CAPACITY 8192
 
 static uint32_t get_or_add_lang(ProjectIndex *idx, const char *filename) {
     const char *ext = strrchr(filename, '.');
@@ -49,7 +48,7 @@ static bool should_ignore_dir(const char *name) {
 
 static uint32_t push_node(ProjectIndex *idx, const FileNode *node) {
     if (idx->node_count >= idx->node_capacity) {
-        size_t new_cap = idx->node_capacity == 0 ? 4096 : idx->node_capacity * 2;
+        size_t new_cap = idx->node_capacity == 0 ? INITIAL_NODE_CAPACITY : idx->node_capacity * 2;
         FileNode *grown = realloc(idx->nodes, new_cap * sizeof(FileNode));
         if (!grown) return UINT32_MAX;
         idx->nodes = grown;
@@ -107,90 +106,87 @@ static void walk_dir_recursive(ProjectIndex *idx, const char *dir_path, uint32_t
     closedir(d);
 }
 
-static bool count_file_lines(FileNode *node) {
-    if (node->bytes == 0) return true;
+typedef struct {
+    ProjectIndex *idx;
+    const uint32_t *files;
+    size_t file_count;
+    atomic_size_t next;
+    atomic_uint_fast64_t processed;
+    NodeCodeProgressFn progress;
+    void *user;
+} ParseJob;
 
-    int fd = open(node->path, O_RDONLY);
-    if (fd < 0) return true;
+typedef struct {
+    ParseJob *job;
+    pthread_t thread;
+    bool started;
+    uint64_t skipped_binary;
+    uint64_t skipped_oversized;
+} ParseWorker;
 
-    char *data = mmap(NULL, node->bytes, PROT_READ, MAP_PRIVATE, fd, 0);
-    close(fd);
-    if (data == MAP_FAILED) return true;
-
-    size_t check_len = node->bytes < 512 ? node->bytes : 512;
-    for (size_t i = 0; i < check_len; i++) {
-        if (data[i] == '\0') {
-            munmap(data, node->bytes);
-            return false;
+static void parse_worker_run(ParseWorker *worker) {
+    ParseJob *job = worker->job;
+    ProjectIndex *idx = job->idx;
+    for (;;) {
+        size_t pos = atomic_fetch_add_explicit(&job->next, 1, memory_order_relaxed);
+        if (pos >= job->file_count) break;
+        FileNode *n = &idx->nodes[job->files[pos]];
+        if (n->bytes > MAX_SCAN_FILE_BYTES) {
+            worker->skipped_oversized++;
+        } else if (!nodecode_count_file_lines(n)) {
+            worker->skipped_binary++;
+        }
+        uint64_t lines_added = n->code_lines + n->comment_lines + n->blank_lines;
+        atomic_fetch_add_explicit(&idx->live_lines_scanned, lines_added, memory_order_relaxed);
+        uint64_t done = atomic_fetch_add_explicit(&job->processed, 1, memory_order_relaxed) + 1;
+        if (job->progress && (done >= idx->total_files || (done & 31u) == 0)) {
+            uint64_t live = atomic_load_explicit(&idx->live_lines_scanned, memory_order_relaxed);
+            job->progress(job->user, NODECODE_PROGRESS_PARSE, done, idx->total_files, live);
         }
     }
+}
 
-    bool in_block_comment = false;
-    size_t pos = 0;
-    while (pos < node->bytes) {
-        size_t line_start = pos;
-        while (pos < node->bytes && data[pos] != '\n') {
-            pos++;
-        }
-        size_t line_end = pos;
-        if (pos < node->bytes && data[pos] == '\n') {
-            pos++;
-        }
+static void *parse_worker_entry(void *arg) {
+    parse_worker_run((ParseWorker *)arg);
+    return NULL;
+}
 
-        node->total_lines++;
-        uint32_t cols = 0;
-        for (size_t k = line_start; k < line_end; k++) {
-            unsigned char c = (unsigned char)data[k];
-            if (c == '\r') continue;
-            if ((c & 0xC0) != 0x80 && cols < 240) {
-                cols++;
-            }
-        }
-        if (cols > node->max_line_cols) {
-            node->max_line_cols = cols;
-        }
+static void run_parse_pool(ProjectIndex *idx, const uint32_t *files, size_t file_count,
+                           NodeCodeProgressFn progress, void *user,
+                           uint64_t *skipped_binary, uint64_t *skipped_oversized) {
+    *skipped_binary = 0;
+    *skipped_oversized = 0;
+    if (file_count == 0) return;
 
-        size_t p = line_start;
-        while (p < line_end && (data[p] == ' ' || data[p] == '\t' || data[p] == '\r')) {
-            p++;
-        }
-        if (p == line_end) {
-            node->blank_lines++;
-            continue;
-        }
-        if (in_block_comment) {
-            node->comment_lines++;
-            for (size_t k = p; k + 1 < line_end; k++) {
-                if (data[k] == '*' && data[k + 1] == '/') {
-                    in_block_comment = false;
-                    break;
-                }
-            }
-            continue;
-        }
-        if (p + 1 < line_end && data[p] == '/' && data[p + 1] == '/') {
-            node->comment_lines++;
-            continue;
-        }
-        if (data[p] == '#') {
-            node->comment_lines++;
-            continue;
-        }
-        if (p + 1 < line_end && data[p] == '/' && data[p + 1] == '*') {
-            node->comment_lines++;
-            in_block_comment = true;
-            for (size_t k = p + 2; k + 1 < line_end; k++) {
-                if (data[k] == '*' && data[k + 1] == '/') {
-                    in_block_comment = false;
-                    break;
-                }
-            }
-            continue;
-        }
-        node->code_lines++;
+    long online = sysconf(_SC_NPROCESSORS_ONLN);
+    size_t nthreads = online > 0 ? (size_t)online : 1;
+    if (nthreads > file_count) nthreads = file_count;
+    if (nthreads > 64) nthreads = 64;
+    if (nthreads < 1) nthreads = 1;
+
+    ParseJob job;
+    memset(&job, 0, sizeof(job));
+    job.idx = idx;
+    job.files = files;
+    job.file_count = file_count;
+    atomic_init(&job.next, 0);
+    atomic_init(&job.processed, 0);
+    job.progress = progress;
+    job.user = user;
+
+    ParseWorker workers[64];
+    memset(workers, 0, sizeof(workers));
+    for (size_t i = 0; i < nthreads; i++) {
+        workers[i].job = &job;
+        int rc = pthread_create(&workers[i].thread, NULL, parse_worker_entry, &workers[i]);
+        workers[i].started = (rc == 0);
+        if (!workers[i].started) parse_worker_run(&workers[i]);
     }
-    munmap(data, node->bytes);
-    return true;
+    for (size_t i = 0; i < nthreads; i++) {
+        if (workers[i].started) pthread_join(workers[i].thread, NULL);
+        *skipped_binary += workers[i].skipped_binary;
+        *skipped_oversized += workers[i].skipped_oversized;
+    }
 }
 
 void project_index_init(ProjectIndex *idx) {
@@ -224,22 +220,35 @@ static bool scan_directory_impl(ProjectIndex *idx, const char *root_path,
 
     double t_walk_start = now_ms();
     walk_dir_recursive(idx, root_path, 0, progress, user);
-    double t_walk_end = now_ms();
-    idx->telemetry.walk_fs_ms = t_walk_end - t_walk_start;
+    idx->telemetry.walk_fs_ms = now_ms() - t_walk_start;
 
     double t_parse_start = now_ms();
-    if (progress) {
-        progress(user, NODECODE_PROGRESS_PARSE, 0, idx->total_files, 0);
+    if (progress) progress(user, NODECODE_PROGRESS_PARSE, 0, idx->total_files, 0);
+    uint32_t *file_indices = NULL;
+    if (idx->total_files > 0) {
+        file_indices = malloc((size_t)idx->total_files * sizeof(uint32_t));
     }
-    uint64_t processed_files = 0;
+    size_t file_pos = 0;
+    if (file_indices) {
+        for (size_t i = 1; i < idx->node_count; i++) {
+            if (!idx->nodes[i].is_dir) {
+                file_indices[file_pos++] = (uint32_t)i;
+            }
+        }
+    }
+    uint64_t skipped_binary = 0;
+    uint64_t skipped_oversized = 0;
+    if (file_indices) {
+        run_parse_pool(idx, file_indices, file_pos, progress, user,
+                       &skipped_binary, &skipped_oversized);
+        free(file_indices);
+    }
+    idx->skipped_binary += skipped_binary;
+    idx->skipped_oversized += skipped_oversized;
+
     for (size_t i = 1; i < idx->node_count; i++) {
         FileNode *n = &idx->nodes[i];
         if (n->is_dir) continue;
-        if (n->bytes > MAX_SCAN_FILE_BYTES) {
-            idx->skipped_oversized++;
-        } else if (!count_file_lines(n)) {
-            idx->skipped_binary++;
-        }
         LangStats *ls = &idx->langs[n->lang_idx];
         ls->files++;
         ls->code_lines += n->code_lines;
@@ -250,16 +259,12 @@ static bool scan_directory_impl(ProjectIndex *idx, const char *root_path,
         idx->total_comment_lines += n->comment_lines;
         idx->total_blank_lines += n->blank_lines;
         idx->total_bytes += n->bytes;
-        uint64_t lines_added = n->code_lines + n->comment_lines + n->blank_lines;
-        atomic_fetch_add_explicit(&idx->live_lines_scanned, lines_added, memory_order_relaxed);
-        processed_files++;
-        if (progress) {
-            uint64_t live = atomic_load_explicit(&idx->live_lines_scanned, memory_order_relaxed);
-            progress(user, NODECODE_PROGRESS_PARSE, processed_files, idx->total_files, live);
-        }
     }
-    double t_parse_end = now_ms();
-    idx->telemetry.parse_lines_ms = t_parse_end - t_parse_start;
+    if (progress && idx->total_files > 0) {
+        uint64_t live = atomic_load_explicit(&idx->live_lines_scanned, memory_order_relaxed);
+        progress(user, NODECODE_PROGRESS_PARSE, idx->total_files, idx->total_files, live);
+    }
+    idx->telemetry.parse_lines_ms = now_ms() - t_parse_start;
 
     for (size_t i = idx->node_count; i > 1; i--) {
         FileNode *n = &idx->nodes[i - 1];
@@ -279,6 +284,7 @@ static bool scan_directory_impl(ProjectIndex *idx, const char *root_path,
 bool project_scan_directory(ProjectIndex *idx, const char *root_path) {
     return scan_directory_impl(idx, root_path, NULL, NULL);
 }
+
 bool project_scan_directory_progress(ProjectIndex *idx, const char *root_path,
                                      NodeCodeProgressFn progress, void *user) {
     return scan_directory_impl(idx, root_path, progress, user);

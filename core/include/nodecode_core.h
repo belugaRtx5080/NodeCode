@@ -78,6 +78,8 @@ void fmt_u64_spaced(uint64_t value, char *buf, size_t buf_size);
 void fmt_bytes_mb(uint64_t bytes, char *buf, size_t buf_size);
 void fmt_ms(double ms, char *buf, size_t buf_size);
 
+bool nodecode_count_file_lines(FileNode *node);
+
 void project_index_init(ProjectIndex *idx);
 void project_index_free(ProjectIndex *idx);
 bool project_scan_directory(ProjectIndex *idx, const char *root_path);
