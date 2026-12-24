@@ -210,6 +210,24 @@ pub fn fmt_mb_spaced(bytes: u64) -> String {
     format!("{} MB", fmt_fixed2_spaced(bytes as f64 / (1024.0 * 1024.0)))
 }
 
+pub fn fmt_kb_spaced(bytes: u64) -> String {
+    format!("{} KB", fmt_fixed2_spaced(bytes as f64 / 1024.0))
+}
+
+pub fn fmt_size_metric(bytes: u64) -> String {
+    let b = bytes as f64;
+    let kb = 1024.0_f64;
+    let mb = kb * 1024.0;
+    let gb = mb * 1024.0;
+    if b >= gb {
+        format!("{} GiB", fmt_fixed2_spaced(b / gb))
+    } else if b >= mb {
+        format!("{} MB", fmt_fixed2_spaced(b / mb))
+    } else {
+        format!("{} KB", fmt_fixed2_spaced(b / kb))
+    }
+}
+
 pub fn fmt_size_human(bytes: u64) -> String {
     let b = bytes as f64;
     let kb = 1024.0_f64;

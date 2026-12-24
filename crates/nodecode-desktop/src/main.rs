@@ -8,7 +8,10 @@ mod colormode;
 mod compare;
 mod compare_view;
 mod ffi;
+mod graphics;
 mod header;
+mod inspector;
+mod inspector_data;
 mod lod;
 mod navigation;
 mod palette;
@@ -65,6 +68,7 @@ impl NodeCodeApp {
             progress: Arc::new(PrepProgress::default()),
             window_init_ms,
         };
+        app.panels.gpu_info = graphics::detect_gpu(cc.gl.as_ref());
         app.trigger_scan(initial_path);
         app
     }
@@ -151,7 +155,7 @@ impl eframe::App for NodeCodeApp {
                 });
             if !self.compare.active {
                 egui::SidePanel::right("right_metrics_panel")
-                    .default_width(260.0)
+                    .default_width(300.0)
                     .min_width(220.0)
                     .max_width(400.0)
                     .resizable(true)
@@ -271,7 +275,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v1.2.0")
+            .with_title("NodeCode v1.3.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };
