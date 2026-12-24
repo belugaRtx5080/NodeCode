@@ -24,36 +24,6 @@ pub fn in_focus_subtree(nodes: &[FileNode], idx: usize, focused_idx: usize) -> b
     false
 }
 
-pub fn breadcrumb_chain(nodes: &[FileNode], focused_idx: usize) -> Vec<usize> {
-    let mut chain = Vec::new();
-    if nodes.is_empty() {
-        return chain;
-    }
-    let mut cur = focused_idx.min(nodes.len() - 1);
-    let mut guard = 0usize;
-    loop {
-        chain.push(cur);
-        if cur == 0 {
-            break;
-        }
-        let parent = nodes[cur].parent_idx;
-        if parent == u32::MAX {
-            break;
-        }
-        let p = parent as usize;
-        if p >= nodes.len() || p == cur {
-            break;
-        }
-        cur = p;
-        guard += 1;
-        if guard > nodes.len() {
-            break;
-        }
-    }
-    chain.reverse();
-    chain
-}
-
 pub fn focus_dir(
     state: &mut ViewportState,
     nodes: &[FileNode],

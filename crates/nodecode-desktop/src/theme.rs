@@ -2,8 +2,8 @@ use egui::{
     Align2, Color32, CornerRadius, FontId, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 
-pub const BG_BAR: Color32 = Color32::from_rgb(0x10, 0x11, 0x14);
-pub const BG_PANEL: Color32 = Color32::from_rgb(0x12, 0x13, 0x17);
+pub const BG_BAR: Color32 = Color32::from_rgb(0x11, 0x12, 0x15);
+pub const BG_PANEL: Color32 = Color32::from_rgb(0x16, 0x18, 0x1D);
 pub const BG_VIEWPORT: Color32 = Color32::from_rgb(0x0C, 0x0D, 0x10);
 pub const BG_CONTROL: Color32 = Color32::from_rgb(0x16, 0x18, 0x1E);
 pub const BG_CONTROL_HOVER: Color32 = Color32::from_rgb(0x1D, 0x20, 0x28);

@@ -8,6 +8,11 @@
 
 #define MAX_LANGS 32
 #define MAX_PATH_LEN 1024
+#define NODECODE_PROGRESS_WALK 1
+#define NODECODE_PROGRESS_PARSE 2
+#define NODECODE_PROGRESS_LAYOUT 3
+
+typedef void (*NodeCodeProgressFn)(void *user, uint32_t stage, uint64_t done, uint64_t total, uint64_t lines);
 
 typedef struct {
     char name[32];
@@ -53,6 +58,9 @@ typedef struct {
     uint64_t total_comment_lines;
     uint64_t total_blank_lines;
     uint64_t total_bytes;
+    uint64_t skipped_binary;
+    uint64_t skipped_oversized;
+    uint64_t symlink_count;
     StartupTelemetry telemetry;
     atomic_uint_fast64_t live_files_scanned;
     atomic_uint_fast64_t live_lines_scanned;
@@ -67,7 +75,10 @@ void fmt_ms(double ms, char *buf, size_t buf_size);
 void project_index_init(ProjectIndex *idx);
 void project_index_free(ProjectIndex *idx);
 bool project_scan_directory(ProjectIndex *idx, const char *root_path);
+bool project_scan_directory_progress(ProjectIndex *idx, const char *root_path, NodeCodeProgressFn progress, void *user);
 
 void project_compute_layout(ProjectIndex *idx, float width, float height);
+void project_compute_layout_area(ProjectIndex *idx, float width, float height, bool area_all);
+void project_compute_layout_ex(ProjectIndex *idx, float width, float height, bool area_all, NodeCodeProgressFn progress, void *user);
 
 #endif

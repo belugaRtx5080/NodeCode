@@ -8,6 +8,21 @@ typedef struct {
     double weight;
 } LayoutItem;
 
+typedef struct {
+    NodeCodeProgressFn cb;
+    void *user;
+    uint64_t done;
+    uint64_t total;
+} LayoutProgress;
+
+static void layout_tick(LayoutProgress *progress) {
+    if (!progress) return;
+    progress->done++;
+    if (progress->cb && (progress->done >= progress->total || (progress->done & 255u) == 0)) {
+        progress->cb(progress->user, NODECODE_PROGRESS_LAYOUT, progress->done, progress->total, 0);
+    }
+}
+
 static int cmp_layout_item_desc(const void *a, const void *b) {
     const LayoutItem *ia = (const LayoutItem *)a;
     const LayoutItem *ib = (const LayoutItem *)b;
@@ -32,22 +47,31 @@ static double worst_aspect(const LayoutItem *row, size_t count, double row_sum, 
     return max_val;
 }
 
-static double base_node_weight(const FileNode *n) {
-    if (!n->is_dir) {
-        if (n->total_lines == 0) return 0.0;
-        double rows = (double)n->total_lines;
-        double cols = (double)n->max_line_cols;
-        if (cols < 20.0) cols = 20.0;
-        if (cols > 120.0) cols = 120.0;
-        return rows * cols;
+static double file_weight(const FileNode *n, bool area_all) {
+    if (area_all) {
+        return n->bytes > 0 ? (double)n->bytes : 1.0;
     }
+    if (n->total_lines == 0) return 0.0;
+    double rows = (double)n->total_lines;
+    double cols = (double)n->max_line_cols;
+    if (cols < 20.0) cols = 20.0;
+    if (cols > 120.0) cols = 120.0;
+    return rows * cols;
+}
+
+static double base_node_weight(const FileNode *n, bool area_all) {
+    if (!n->is_dir) return file_weight(n, area_all);
     uint64_t lines = n->code_lines + n->comment_lines + n->blank_lines;
     return (double)lines;
 }
 
-static void layout_node_children(ProjectIndex *idx, const double *weights, uint32_t parent_idx, float x, float y, float w, float h);
+static void layout_node_children(ProjectIndex *idx, const double *weights, uint32_t parent_idx,
+                                 float x, float y, float w, float h, bool area_all,
+                                 LayoutProgress *progress);
 
-static void squarify_items(ProjectIndex *idx, const double *weights, LayoutItem *items, size_t count, float x, float y, float w, float h) {
+static void squarify_items(ProjectIndex *idx, const double *weights, LayoutItem *items, size_t count,
+                           float x, float y, float w, float h, bool area_all,
+                           LayoutProgress *progress) {
     if (count == 0 || w <= 0.5f || h <= 0.5f) return;
 
     double total_weight = 0.0;
@@ -100,9 +124,10 @@ static void squarify_items(ProjectIndex *idx, const double *weights, LayoutItem 
                 n->y = cursor_y;
                 n->w = strip_thickness;
                 n->h = item_h;
+                layout_tick(progress);
                 cursor_y += item_h;
                 if (n->is_dir) {
-                    layout_node_children(idx, weights, items[i].node_idx, n->x, n->y, n->w, n->h);
+                    layout_node_children(idx, weights, items[i].node_idx, n->x, n->y, n->w, n->h, area_all, progress);
                 }
             }
             cx += strip_thickness;
@@ -118,9 +143,10 @@ static void squarify_items(ProjectIndex *idx, const double *weights, LayoutItem 
                 n->y = cy;
                 n->w = item_w;
                 n->h = strip_thickness;
+                layout_tick(progress);
                 cursor_x += item_w;
                 if (n->is_dir) {
-                    layout_node_children(idx, weights, items[i].node_idx, n->x, n->y, n->w, n->h);
+                    layout_node_children(idx, weights, items[i].node_idx, n->x, n->y, n->w, n->h, area_all, progress);
                 }
             }
             cy += strip_thickness;
@@ -131,7 +157,9 @@ static void squarify_items(ProjectIndex *idx, const double *weights, LayoutItem 
     }
 }
 
-static void layout_node_children(ProjectIndex *idx, const double *weights, uint32_t parent_idx, float x, float y, float w, float h) {
+static void layout_node_children(ProjectIndex *idx, const double *weights, uint32_t parent_idx,
+                                 float x, float y, float w, float h, bool area_all,
+                                 LayoutProgress *progress) {
     if (w <= 4.0f || h <= 4.0f) return;
 
     float header_h = (parent_idx == 0) ? 0.0f : (h > 18.0f ? 14.0f : 0.0f);
@@ -155,7 +183,7 @@ static void layout_node_children(ProjectIndex *idx, const double *weights, uint3
                 if (!grown) break;
                 items = grown;
             }
-            double weight = weights ? weights[k] : base_node_weight(&idx->nodes[k]);
+            double weight = weights ? weights[k] : base_node_weight(&idx->nodes[k], area_all);
             if (weight <= 0.0) continue;
             items[count].node_idx = (uint32_t)k;
             items[count].weight = weight;
@@ -165,26 +193,37 @@ static void layout_node_children(ProjectIndex *idx, const double *weights, uint3
 
     if (count > 0) {
         qsort(items, count, sizeof(LayoutItem), cmp_layout_item_desc);
-        squarify_items(idx, weights, items, count, inner_x, inner_y, inner_w, inner_h);
+        squarify_items(idx, weights, items, count, inner_x, inner_y, inner_w, inner_h, area_all, progress);
     }
 
     free(items);
 }
 
-void project_compute_layout(ProjectIndex *idx, float width, float height) {
+static void compute_layout_internal(ProjectIndex *idx, float width, float height, bool area_all,
+                                    NodeCodeProgressFn progress, void *user) {
     if (!idx || idx->node_count == 0) return;
     double t0 = now_ms();
+
+    LayoutProgress lp;
+    lp.cb = progress;
+    lp.user = user;
+    lp.done = 0;
+    lp.total = (uint64_t)idx->node_count;
+    if (progress) {
+        progress(user, NODECODE_PROGRESS_LAYOUT, 0, lp.total, 0);
+    }
 
     idx->nodes[0].x = 0.0f;
     idx->nodes[0].y = 0.0f;
     idx->nodes[0].w = width;
     idx->nodes[0].h = height;
+    layout_tick(&lp);
 
     double *weights = calloc(idx->node_count, sizeof(double));
     if (weights) {
         for (size_t i = idx->node_count; i-- > 1; ) {
             FileNode *n = &idx->nodes[i];
-            double w = n->is_dir ? weights[i] : base_node_weight(n);
+            double w = n->is_dir ? weights[i] : file_weight(n, area_all);
             if (w < 0.0) w = 0.0;
             weights[i] = w;
             if (n->parent_idx < idx->node_count) {
@@ -193,9 +232,25 @@ void project_compute_layout(ProjectIndex *idx, float width, float height) {
         }
     }
 
-    layout_node_children(idx, weights, 0, 0.0f, 0.0f, width, height);
+    layout_node_children(idx, weights, 0, 0.0f, 0.0f, width, height, area_all, &lp);
     free(weights);
 
+    if (progress) {
+        progress(user, NODECODE_PROGRESS_LAYOUT, lp.total, lp.total, 0);
+    }
     idx->telemetry.layout_ms = now_ms() - t0;
     idx->telemetry.total_ms += idx->telemetry.layout_ms;
+}
+
+void project_compute_layout(ProjectIndex *idx, float width, float height) {
+    compute_layout_internal(idx, width, height, false, NULL, NULL);
+}
+
+void project_compute_layout_area(ProjectIndex *idx, float width, float height, bool area_all) {
+    compute_layout_internal(idx, width, height, area_all, NULL, NULL);
+}
+
+void project_compute_layout_ex(ProjectIndex *idx, float width, float height, bool area_all,
+                               NodeCodeProgressFn progress, void *user) {
+    compute_layout_internal(idx, width, height, area_all, progress, user);
 }

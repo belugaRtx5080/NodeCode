@@ -11,14 +11,6 @@ pub enum ColorMode {
 
 impl ColorMode {
     pub const ALL: [ColorMode; 3] = [ColorMode::Lang, ColorMode::Density, ColorMode::Depth];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            ColorMode::Lang => "Lang",
-            ColorMode::Density => "Density",
-            ColorMode::Depth => "Depth",
-        }
-    }
 }
 
 pub fn node_depth(nodes: &[FileNode], idx: usize) -> usize {

@@ -1,5 +1,5 @@
 use std::ffi::{CStr, CString};
-use std::os::raw::{c_char, c_float};
+use std::os::raw::{c_char, c_float, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 pub const MAX_LANGS: usize = 32;
@@ -75,6 +75,9 @@ pub struct ProjectIndex {
     pub total_comment_lines: u64,
     pub total_blank_lines: u64,
     pub total_bytes: u64,
+    pub skipped_binary: u64,
+    pub skipped_oversized: u64,
+    pub symlink_count: u64,
     pub telemetry: StartupTelemetry,
     pub live_files_scanned: AtomicU64,
     pub live_lines_scanned: AtomicU64,
@@ -84,12 +87,34 @@ pub struct ProjectIndex {
 unsafe impl Send for ProjectIndex {}
 unsafe impl Sync for ProjectIndex {}
 
+pub type ProgressCallback = extern "C" fn(*mut c_void, u32, u64, u64, u64);
+
 extern "C" {
     pub fn now_ms() -> f64;
     pub fn project_index_init(idx: *mut ProjectIndex);
     pub fn project_index_free(idx: *mut ProjectIndex);
     pub fn project_scan_directory(idx: *mut ProjectIndex, root_path: *const c_char) -> bool;
+    pub fn project_scan_directory_progress(
+        idx: *mut ProjectIndex,
+        root_path: *const c_char,
+        progress: Option<ProgressCallback>,
+        user: *mut c_void,
+    ) -> bool;
     pub fn project_compute_layout(idx: *mut ProjectIndex, width: c_float, height: c_float);
+    pub fn project_compute_layout_area(
+        idx: *mut ProjectIndex,
+        width: c_float,
+        height: c_float,
+        area_all: bool,
+    );
+    pub fn project_compute_layout_ex(
+        idx: *mut ProjectIndex,
+        width: c_float,
+        height: c_float,
+        area_all: bool,
+        progress: Option<ProgressCallback>,
+        user: *mut c_void,
+    );
 }
 
 impl ProjectIndex {
@@ -107,8 +132,36 @@ impl ProjectIndex {
         }
     }
 
+    pub fn scan_with_progress(
+        &mut self,
+        root: &str,
+        progress: Option<ProgressCallback>,
+        user: *mut c_void,
+    ) -> bool {
+        if let Ok(c_path) = CString::new(root) {
+            unsafe { project_scan_directory_progress(self, c_path.as_ptr(), progress, user) }
+        } else {
+            false
+        }
+    }
+
     pub fn compute_layout(&mut self, w: f32, h: f32) {
         unsafe { project_compute_layout(self, w, h) };
+    }
+
+    pub fn compute_layout_area(&mut self, w: f32, h: f32, area_all: bool) {
+        unsafe { project_compute_layout_area(self, w, h, area_all) };
+    }
+
+    pub fn compute_layout_with_progress(
+        &mut self,
+        w: f32,
+        h: f32,
+        area_all: bool,
+        progress: Option<ProgressCallback>,
+        user: *mut c_void,
+    ) {
+        unsafe { project_compute_layout_ex(self, w, h, area_all, progress, user) };
     }
 
     pub fn nodes_slice(&self) -> &[FileNode] {
@@ -121,14 +174,6 @@ impl ProjectIndex {
 
     pub fn is_scanning_now(&self) -> bool {
         self.is_scanning.load(Ordering::Relaxed)
-    }
-
-    pub fn live_files(&self) -> u64 {
-        self.live_files_scanned.load(Ordering::Relaxed)
-    }
-
-    pub fn live_lines(&self) -> u64 {
-        self.live_lines_scanned.load(Ordering::Relaxed)
     }
 }
 
@@ -150,25 +195,39 @@ pub fn fmt_u64_spaced(val: u64) -> String {
     out.chars().rev().collect()
 }
 
-pub fn fmt_mb_spaced(bytes: u64) -> String {
-    let mb = bytes as f64 / (1024.0 * 1024.0);
-    let whole = mb.trunc() as u64;
-    let frac = ((mb - whole as f64) * 100.0).round() as u64;
+pub fn fmt_fixed2_spaced(value: f64) -> String {
+    let v = value.max(0.0);
+    let mut whole = v.trunc() as u64;
+    let mut frac = ((v - whole as f64) * 100.0).round() as u64;
     if frac >= 100 {
-        format!("{}.00 MB", fmt_u64_spaced(whole + 1))
+        whole += 1;
+        frac = 0;
+    }
+    format!("{}.{:02}", fmt_u64_spaced(whole), frac)
+}
+
+pub fn fmt_mb_spaced(bytes: u64) -> String {
+    format!("{} MB", fmt_fixed2_spaced(bytes as f64 / (1024.0 * 1024.0)))
+}
+
+pub fn fmt_size_human(bytes: u64) -> String {
+    let b = bytes as f64;
+    let kb = 1024.0_f64;
+    let mb = kb * 1024.0;
+    let gb = mb * 1024.0;
+    if b >= gb {
+        format!("{} GiB", fmt_fixed2_spaced(b / gb))
+    } else if b >= mb {
+        format!("{} MB", fmt_fixed2_spaced(b / mb))
+    } else if b >= kb {
+        format!("{} KB", fmt_fixed2_spaced(b / kb))
     } else {
-        format!("{}.{:02} MB", fmt_u64_spaced(whole), frac)
+        format!("{} B", fmt_u64_spaced(bytes))
     }
 }
 
 pub fn fmt_ms_spaced(ms: f64) -> String {
-    let whole = ms.max(0.0).trunc() as u64;
-    let frac = ((ms.max(0.0) - whole as f64) * 100.0).round() as u64;
-    if frac >= 100 {
-        format!("{}.00 ms", fmt_u64_spaced(whole + 1))
-    } else {
-        format!("{}.{:02} ms", fmt_u64_spaced(whole), frac)
-    }
+    format!("{} ms", fmt_fixed2_spaced(ms))
 }
 
 pub fn read_process_rss_mb() -> f64 {

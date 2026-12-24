@@ -37,28 +37,9 @@ impl Default for UiPanelsState {
 pub fn draw_left_file_navigator(
     ui: &mut Ui,
     index: &ProjectIndex,
-    panel_state: &mut UiPanelsState,
+    _panel_state: &mut UiPanelsState,
     viewport: &mut ViewportState,
-    pending_scan_path: &mut Option<String>,
 ) {
-    ui.horizontal(|ui| {
-        let button_w = 76.0;
-        let input_w = (ui.available_width() - button_w - 6.0).max(48.0);
-        ui.add(
-            egui::TextEdit::singleline(&mut panel_state.new_path_input)
-                .desired_width(input_w)
-                .font(egui::TextStyle::Monospace),
-        );
-        if subtle_button(ui, "[ Open ]", false).clicked() {
-            let trimmed = panel_state.new_path_input.trim().to_string();
-            if !trimmed.is_empty() && std::path::Path::new(&trimmed).exists() {
-                panel_state.new_path_input = trimmed.clone();
-                *pending_scan_path = Some(trimmed);
-            }
-        }
-    });
-    ui.add_space(6.0);
-    ui.separator();
     ui.add_space(4.0);
     ui.label(
         RichText::new("DIRECTORY TREE")
