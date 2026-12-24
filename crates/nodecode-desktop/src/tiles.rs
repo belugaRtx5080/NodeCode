@@ -59,6 +59,7 @@ pub fn draw_file_tile(
     node_rect: Rect,
     sw: f32,
     sh: f32,
+    zoom: f32,
     node: &FileNode,
     lang_name: &str,
     selected: bool,
@@ -96,9 +97,10 @@ pub fn draw_file_tile(
         [node_rect.left_top(), node_rect.right_top()],
         Stroke::new(1.0_f32, accent),
     );
-    let content_rect = node_rect.shrink(1.0);
+    let inset = 2.0 * zoom;
+    let content_rect = Rect::from_min_max(node_rect.min + Vec2::splat(inset), node_rect.max - Vec2::splat(inset));
     if content_rect.width() <= 0.5 || content_rect.height() <= 0.5 {
         return;
     }
-    draw_code_grid(painter, content_rect, node, code_lines, stats);
+    draw_code_grid(painter, content_rect, node, zoom, code_lines, stats);
 }

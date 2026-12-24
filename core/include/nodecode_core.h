@@ -11,6 +11,8 @@
 #define NODECODE_PROGRESS_WALK 1
 #define NODECODE_PROGRESS_PARSE 2
 #define NODECODE_PROGRESS_LAYOUT 3
+#define NODECODE_WORLD_WIDTH 4096.0f
+#define NODECODE_WORLD_HEIGHT 2560.0f
 
 typedef void (*NodeCodeProgressFn)(void *user, uint32_t stage, uint64_t done, uint64_t total, uint64_t lines);
 
@@ -36,6 +38,10 @@ typedef struct {
     uint32_t total_lines;
     bool is_dir;
     float x, y, w, h;
+    uint32_t grid_cols;
+    uint32_t grid_rows_per_col;
+    float grid_line_h;
+    float grid_col_w;
 } FileNode;
 
 typedef struct {

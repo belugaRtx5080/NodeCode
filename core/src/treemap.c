@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <float.h>
+#include <math.h>
 
 typedef struct {
     uint32_t node_idx;
@@ -199,6 +200,40 @@ static void layout_node_children(ProjectIndex *idx, const double *weights, uint3
     free(items);
 }
 
+static int grid_digits(uint32_t value) {
+    uint32_t n = value < 1 ? 1 : value;
+    int digits = 1;
+    while (n >= 10) { n /= 10; digits++; }
+    return digits;
+}
+
+static void bake_grid_plan(FileNode *n) {
+    if (n->is_dir) return;
+    uint32_t total = n->total_lines < 1 ? 1 : n->total_lines;
+    if (total > 1024) total = 1024;
+    uint32_t max_cols = n->max_line_cols > 16 ? n->max_line_cols : 16;
+    float content_w = n->w - 4.0f, content_h = n->h - 4.0f;
+    if (content_w < 1.0f) content_w = n->w > 1.0f ? n->w : 1.0f;
+    if (content_h < 1.0f) content_h = n->h > 1.0f ? n->h : 1.0f;
+    float text_cols = (float)(max_cols < 20 ? 20 : (max_cols > 120 ? 120 : max_cols));
+    float chars = text_cols + (float)(grid_digits(total) + 1);
+    float ideal = sqrtf(((content_w / content_h) * (float)total) / (chars * 0.48f));
+    uint32_t max_by_rows = (uint32_t)ceilf((float)total / 4.0f);
+    if (max_by_rows < 1) max_by_rows = 1;
+    uint32_t cols = (uint32_t)llroundf(ideal);
+    if (cols < 1) cols = 1;
+    if (cols > 64) cols = 64;
+    if (cols > max_by_rows) cols = max_by_rows;
+    if (cols > total) cols = total;
+    uint32_t rows_per_col = (total + cols - 1) / cols;
+    uint32_t used_cols = (total + rows_per_col - 1) / rows_per_col;
+    if (used_cols < 1) used_cols = 1;
+    n->grid_cols = used_cols;
+    n->grid_rows_per_col = rows_per_col;
+    n->grid_line_h = content_h / (float)rows_per_col;
+    n->grid_col_w = content_w / (float)used_cols;
+}
+
 static void compute_layout_internal(ProjectIndex *idx, float width, float height, bool area_all,
                                     NodeCodeProgressFn progress, void *user) {
     if (!idx || idx->node_count == 0) return;
@@ -234,6 +269,10 @@ static void compute_layout_internal(ProjectIndex *idx, float width, float height
 
     layout_node_children(idx, weights, 0, 0.0f, 0.0f, width, height, area_all, &lp);
     free(weights);
+
+    for (size_t i = 1; i < idx->node_count; i++) {
+        bake_grid_plan(&idx->nodes[i]);
+    }
 
     if (progress) {
         progress(user, NODECODE_PROGRESS_LAYOUT, lp.total, lp.total, 0);

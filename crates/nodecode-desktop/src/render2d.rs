@@ -103,6 +103,7 @@ pub fn draw_scene_2d(
             node_rect,
             sw,
             sh,
+            zoom,
             node,
             &lang_name,
             selected,

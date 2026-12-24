@@ -40,6 +40,10 @@ pub struct FileNode {
     pub y: c_float,
     pub w: c_float,
     pub h: c_float,
+    pub grid_cols: u32,
+    pub grid_rows_per_col: u32,
+    pub grid_line_h: c_float,
+    pub grid_col_w: c_float,
 }
 
 impl FileNode {

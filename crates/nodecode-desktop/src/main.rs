@@ -29,7 +29,9 @@ mod theme;
 mod tiles;
 mod viewport_input;
 
-use canvas::{draw_code_canvas, draw_preparing_canvas, ViewportState};
+use canvas::{
+    draw_code_canvas, draw_preparing_canvas, ViewportState, WORLD_HEIGHT, WORLD_WIDTH,
+};
 use eframe::egui;
 use egui::{RichText, Stroke, Vec2};
 use ffi::{fmt_ms_spaced, fmt_u64_spaced, now_ms, ProjectIndex};
@@ -103,8 +105,8 @@ impl NodeCodeApp {
                     guard.total_code_lines + guard.total_comment_lines + guard.total_blank_lines;
                 progress.start_layout(guard.node_count as u64, total_lines);
                 guard.compute_layout_with_progress(
-                    1280.0,
-                    800.0,
+                    WORLD_WIDTH,
+                    WORLD_HEIGHT,
                     area_all,
                     Some(prep_overlay::progress_callback),
                     user,
@@ -185,17 +187,11 @@ impl eframe::App for NodeCodeApp {
                     }
                     breadcrumbs::handle_breadcrumb_keys(ui, idx.nodes_slice(), &mut self.viewport);
                     let avail = ui.available_size();
-                    if idx.node_count > 0 && avail.x > 16.0 && avail.y > 16.0 {
-                        if (avail - self.viewport.last_layout_size).length() > 4.0 {
-                            idx.compute_layout_area(avail.x, avail.y, self.header.area_all);
-                            self.viewport.last_layout_size = avail;
-                            let focused = self.viewport.focused_dir_idx;
-                            if focused > 0 {
-                                if let Some(node) = idx.nodes_slice().get(focused) {
-                                    self.viewport.focus_node(node, avail);
-                                }
-                            }
-                        }
+                    self.viewport.last_layout_size = avail;
+                    if self.viewport.layout_dirty && idx.node_count > 0 {
+                        idx.compute_layout_area(WORLD_WIDTH, WORLD_HEIGHT, self.header.area_all);
+                        self.viewport.layout_dirty = false;
+                        self.viewport.world_fitted = false;
                     }
                     let langs_copy = idx.langs;
                     let lang_count = idx.lang_count;
@@ -277,7 +273,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v2.0.0")
+            .with_title("NodeCode v2.1.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

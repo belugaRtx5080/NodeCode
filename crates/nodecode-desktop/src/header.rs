@@ -120,7 +120,7 @@ pub fn draw_header(
         .show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.label(
-                    RichText::new("NodeCode v2.0.0")
+                    RichText::new("NodeCode v2.1.0")
                         .monospace()
                         .size(12.0)
                         .strong()
@@ -160,7 +160,7 @@ pub fn draw_header(
                     }
                     if subtle_button(ui, "[ Area: Code | All ]", ui_state.area_all).clicked() {
                         ui_state.area_all = !ui_state.area_all;
-                        viewport.last_layout_size = Vec2::ZERO;
+                        viewport.layout_dirty = true;
                     }
                 });
             });
@@ -171,7 +171,7 @@ pub fn draw_header(
                     compare.reset();
                     viewport.focused_dir_idx = 0;
                     viewport.selected_node = None;
-                    viewport.last_layout_size = Vec2::ZERO;
+                    viewport.world_fitted = false;
                 }
                 if subtle_button(ui, "[ Up ]", false).clicked() {
                     if let Some(idx) = index {

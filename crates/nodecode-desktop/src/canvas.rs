@@ -13,6 +13,8 @@ pub use crate::source::cached_lines;
 
 pub const DEFAULT_YAW: f32 = 0.65;
 pub const DEFAULT_PITCH: f32 = 0.75;
+pub const WORLD_WIDTH: f32 = 4096.0;
+pub const WORLD_HEIGHT: f32 = 2560.0;
 const MIN_CAM_DISTANCE: f32 = 35.0;
 const MAX_CAM_DISTANCE: f32 = 25_000.0;
 
@@ -42,6 +44,8 @@ pub struct ViewportState {
     pub color_mode: ColorMode,
     pub scroll_tree_to_selected: bool,
     pub rendered_3d: bool,
+    pub world_fitted: bool,
+    pub layout_dirty: bool,
 }
 
 impl Default for ViewportState {
@@ -72,11 +76,30 @@ impl Default for ViewportState {
             color_mode: ColorMode::Lang,
             scroll_tree_to_selected: false,
             rendered_3d: false,
+            world_fitted: false,
+            layout_dirty: false,
         }
     }
 }
 
 impl ViewportState {
+    pub fn fit_world(&mut self, world_w: f32, world_h: f32, viewport_size: Vec2) {
+        if world_w <= 0.0 || world_h <= 0.0 || viewport_size.x <= 1.0 || viewport_size.y <= 1.0 {
+            return;
+        }
+        let z = (viewport_size.x / world_w)
+            .min(viewport_size.y / world_h)
+            * 0.96;
+        self.zoom = z;
+        self.target_zoom = z;
+        self.pan = Vec2::new(
+            (viewport_size.x - world_w * z) * 0.5,
+            (viewport_size.y - world_h * z) * 0.5,
+        );
+        self.target_pan = self.pan;
+        self.world_fitted = true;
+    }
+
     pub fn focus_node(&mut self, node: &FileNode, viewport_size: Vec2) {
         if self.is_3d {
             self.focus_node_3d(node, viewport_size);
@@ -124,6 +147,7 @@ impl ViewportState {
         self.target_distance = 0.0;
         self.cam_target = Vec2::ZERO;
         self.target_cam_target = Vec2::ZERO;
+        self.world_fitted = false;
     }
 }
 
@@ -147,6 +171,11 @@ pub fn draw_code_canvas(
     let is_3d = state.is_3d;
     let mode_switched = state.rendered_3d != is_3d;
     state.rendered_3d = is_3d;
+    let layout_w = nodes.first().map(|n| n.w).unwrap_or(WORLD_WIDTH).max(64.0);
+    let layout_h = nodes.first().map(|n| n.h).unwrap_or(WORLD_HEIGHT).max(64.0);
+    if !state.world_fitted && !is_3d && !nodes.is_empty() {
+        state.fit_world(layout_w, layout_h, available);
+    }
     let focused = state.focused_dir_idx;
     if mode_switched && focused > 0 && focused < nodes.len() {
         if is_3d {
@@ -157,8 +186,6 @@ pub fn draw_code_canvas(
             state.focus_node(&nodes[focused], available);
         }
     }
-    let layout_w = nodes.first().map(|n| n.w).unwrap_or(available.x).max(64.0);
-    let layout_h = nodes.first().map(|n| n.h).unwrap_or(available.y).max(64.0);
     if is_3d && state.target_distance <= 0.0 {
         if focused > 0 && focused < nodes.len() {
             state.focus_node_3d(&nodes[focused], available);
