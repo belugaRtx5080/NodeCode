@@ -274,6 +274,8 @@ static void compute_layout_internal(ProjectIndex *idx, float width, float height
         bake_grid_plan(&idx->nodes[i]);
     }
 
+    project_build_quadtree(idx, width, height);
+
     if (progress) {
         progress(user, NODECODE_PROGRESS_LAYOUT, lp.total, lp.total, 0);
     }

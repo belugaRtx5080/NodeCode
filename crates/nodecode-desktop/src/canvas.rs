@@ -1,6 +1,6 @@
 use crate::camera3d::{fit_distance, OrbitCamera};
 use crate::colormode::ColorMode;
-use crate::ffi::{FileNode, LangStats};
+use crate::ffi::{FileNode, ProjectIndex};
 use crate::lod::DrawStats;
 use crate::prep_overlay::PrepProgress;
 use crate::render2d::draw_scene_2d;
@@ -45,6 +45,7 @@ pub struct ViewportState {
     pub rendered_3d: bool,
     pub world_fitted: bool,
     pub layout_dirty: bool,
+    pub query_buf: Vec<u32>,
 }
 
 impl Default for ViewportState {
@@ -77,6 +78,7 @@ impl Default for ViewportState {
             rendered_3d: false,
             world_fitted: false,
             layout_dirty: false,
+            query_buf: Vec::new(),
         }
     }
 }
@@ -152,10 +154,12 @@ impl ViewportState {
 
 pub fn draw_code_canvas(
     ui: &mut Ui,
-    nodes: &[FileNode],
-    langs: &[LangStats],
+    index: &ProjectIndex,
     state: &mut ViewportState,
 ) {
+    let nodes = index.nodes_slice();
+    let lang_count = index.lang_count.min(index.langs.len());
+    let langs = &index.langs[..lang_count];
     let available = ui.available_size().max(Vec2::ZERO);
     if available.x <= 1.0 || available.y <= 1.0 {
         state.visible_elements = 0;
@@ -246,8 +250,7 @@ pub fn draw_code_canvas(
         draw_scene_2d(
             &painter,
             rect,
-            nodes,
-            langs,
+            index,
             state,
             hover_pos,
             click_pos,

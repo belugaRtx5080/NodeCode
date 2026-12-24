@@ -1,5 +1,5 @@
 use std::ffi::{CStr, CString};
-use std::os::raw::{c_char, c_float};
+use std::os::raw::{c_char, c_float, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU64};
 
 pub const MAX_LANGS: usize = 32;
@@ -86,6 +86,12 @@ pub struct ProjectIndex {
     pub live_files_scanned: AtomicU64,
     pub live_lines_scanned: AtomicU64,
     pub is_scanning: AtomicBool,
+    pub quad_nodes: *mut c_void,
+    pub quad_entries: *mut c_void,
+    pub quad_node_count: usize,
+    pub quad_node_capacity: usize,
+    pub quad_entry_count: usize,
+    pub quad_entry_capacity: usize,
 }
 
 unsafe impl Send for ProjectIndex {}
@@ -97,6 +103,17 @@ extern "C" {
     pub fn project_index_free(idx: *mut ProjectIndex);
     pub fn project_scan_directory(idx: *mut ProjectIndex, root_path: *const c_char) -> bool;
     pub fn project_compute_layout(idx: *mut ProjectIndex, width: c_float, height: c_float);
+    pub fn project_query_visible(
+        idx: *const ProjectIndex,
+        vx: c_float,
+        vy: c_float,
+        vw: c_float,
+        vh: c_float,
+        scale_x: c_float,
+        scale_y: c_float,
+        out: *mut u32,
+        max_out: usize,
+    ) -> usize;
 }
 
 impl ProjectIndex {
@@ -116,6 +133,31 @@ impl ProjectIndex {
 
     pub fn compute_layout(&mut self, w: f32, h: f32) {
         unsafe { project_compute_layout(self, w, h) };
+    }
+
+    pub fn query_visible(
+        &self,
+        vx: f32,
+        vy: f32,
+        vw: f32,
+        vh: f32,
+        scale_x: f32,
+        scale_y: f32,
+        out: &mut [u32],
+    ) -> usize {
+        unsafe {
+            project_query_visible(
+                self,
+                vx,
+                vy,
+                vw,
+                vh,
+                scale_x,
+                scale_y,
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        }
     }
 
     pub fn nodes_slice(&self) -> &[FileNode] {

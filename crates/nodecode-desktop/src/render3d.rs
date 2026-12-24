@@ -141,6 +141,9 @@ pub fn draw_scene_3d(
     let mode = state.color_mode;
     let mut drawn = 0usize;
     for g in &dirs {
+        if !stats.consume(5) {
+            break;
+        }
         let node = &nodes[g.idx];
         let selected = state.selected_node == Some(g.idx);
         let hovered = state.hovered_node == Some(g.idx);
@@ -149,6 +152,9 @@ pub fn draw_scene_3d(
         drawn += 1;
     }
     for g in &files {
+        if !stats.consume(7) {
+            break;
+        }
         let node = &nodes[g.idx];
         let selected = state.selected_node == Some(g.idx);
         let hovered = state.hovered_node == Some(g.idx);

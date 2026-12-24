@@ -197,10 +197,12 @@ void project_index_init(ProjectIndex *idx) {
 }
 
 void project_index_free(ProjectIndex *idx) {
+    if (!idx) return;
     free(idx->nodes);
     idx->nodes = NULL;
     idx->node_count = 0;
     idx->node_capacity = 0;
+    project_quadtree_free(idx);
 }
 
 static bool scan_directory_impl(ProjectIndex *idx, const char *root_path,

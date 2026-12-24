@@ -193,14 +193,7 @@ impl eframe::App for NodeCodeApp {
                         self.viewport.layout_dirty = false;
                         self.viewport.world_fitted = false;
                     }
-                    let langs_copy = idx.langs;
-                    let lang_count = idx.lang_count;
-                    draw_code_canvas(
-                        ui,
-                        idx.nodes_slice(),
-                        &langs_copy[..lang_count],
-                        &mut self.viewport,
-                    );
+                    draw_code_canvas(ui, idx, &mut self.viewport);
                 } else {
                     draw_preparing_canvas(ui, &mut self.viewport, &self.progress);
                 }
@@ -273,7 +266,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v2.5.0")
+            .with_title("NodeCode v2.6.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

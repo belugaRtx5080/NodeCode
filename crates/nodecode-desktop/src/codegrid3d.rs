@@ -1,4 +1,4 @@
-use crate::codegrid::{digit_count, hash_fraction, line_color, line_strip_fraction, plan_grid};
+use crate::codegrid::{digit_count, hash_fraction, line_color, plan_grid};
 use crate::ffi::FileNode;
 use crate::lod::{syntax_color, DrawStats, FONT_CHAR_RATIO};
 use egui::epaint::TextShape;
@@ -84,6 +84,9 @@ fn draw_text_surface<F>(
             if line_idx >= total {
                 break;
             }
+            if !stats.consume(2) {
+                return;
+            }
             let v = (row as f32 + 0.5) / rows_per_col as f32;
             let (Some(p_left), Some(p_right)) = (project(col_start, v), project(col_end, v))
             else {
@@ -151,47 +154,6 @@ fn draw_text_surface<F>(
     }
 }
 
-fn draw_strip_surface<F>(
-    clipped: &Painter, project: &F, cols: usize, rows_per_col: usize, total: usize,
-    lines: &[String], max_cols: usize, face_h: f32, col_w_px: f32, stats: &mut DrawStats,
-) where F: Fn(f32, f32) -> Option<Pos2> {
-    let max_rows = ((face_h / 1.6).floor() as usize).clamp(1, rows_per_col);
-    let render_rows = rows_per_col.min(max_rows.max(4));
-    let pad_frac = (col_w_px * 0.06).clamp(0.5, 2.5) / col_w_px.max(1.0);
-    let usable = (1.0 - pad_frac * 2.0).max(0.2);
-    for col in 0..cols {
-        let col_start = col as f32 / cols as f32;
-        let col_end = (col + 1) as f32 / cols as f32;
-        for rr in 0..render_rows {
-            let src_row = (rr * rows_per_col) / render_rows;
-            let line_idx = col * rows_per_col + src_row;
-            if line_idx >= total {
-                continue;
-            }
-            let line = lines.get(line_idx);
-            let (start, len) = match line {
-                Some(text) => line_strip_fraction(text, max_cols),
-                None => hash_fraction(line_idx),
-            };
-            let u0 = col_start + (col_end - col_start) * (pad_frac + usable * start);
-            let u1 = (u0 + (col_end - col_start) * usable * len).min(col_end);
-            let v_center = (rr as f32 + 0.5) / render_rows as f32;
-            let half = 0.30 / render_rows as f32;
-            draw_projected_quad(
-                clipped,
-                project,
-                u0,
-                v_center - half,
-                u1,
-                v_center + half,
-                line_color(line, line_idx),
-            );
-            stats.code_strips += 1;
-        }
-    }
-}
-
-
 pub fn estimate_face_font_size(node: &FileNode, face_w: f32, face_h: f32) -> f32 {
     let actual_total = node.total_lines.max(1) as usize;
     let total = actual_total.clamp(1, MAX_GRID_LINES);
@@ -206,6 +168,28 @@ pub fn estimate_face_font_size(node: &FileNode, face_w: f32, face_h: f32) -> f32
     let chars = text_cols + digits as f32 + 1.0 + 0.5;
     let char_w = col_w_px / chars.max(1.0);
     (line_h_px * 0.82).min(char_w / FONT_CHAR_RATIO)
+}
+
+fn draw_overview_strips_3d<F>(
+    clipped: &Painter, project: &F, node: &FileNode, stats: &mut DrawStats,
+) where F: Fn(f32, f32) -> Option<Pos2> {
+    let seed = (node.bytes as usize)
+        ^ ((node.total_lines as usize) << 7)
+        ^ ((node.max_line_cols as usize) << 13);
+    for i in 0..4usize {
+        if !stats.consume(1) {
+            return;
+        }
+        let (start, len) = hash_fraction(seed.wrapping_add(i * 37));
+        let v_center = (i as f32 + 0.5) * 0.25;
+        let half = 0.075;
+        let u0 = 0.05 + 0.82 * start * 0.72;
+        let u1 = (u0 + 0.82 * (0.22 + 0.72 * len)).min(0.95);
+        let alpha = (64 + i as u8 * 12).min(112);
+        let fill = Color32::from_rgba_unmultiplied(0x7E, 0x89, 0xA3, alpha);
+        draw_projected_quad(clipped, project, u0, v_center - half, u1, v_center + half, fill);
+        stats.code_strips += 1;
+    }
 }
 
 pub fn draw_code_grid_3d<F>(
@@ -229,33 +213,36 @@ pub fn draw_code_grid_3d<F>(
     let rows_per_col = plan.rows_per_col.max(1);
     let col_w_px = face_w / cols as f32;
     let line_h_px = face_h / rows_per_col as f32;
-    for col in 0..cols {
-        let u0 = col as f32 / cols as f32;
-        let u1 = (col + 1) as f32 / cols as f32;
-        let fill = if col % 2 == 0 {
-            Color32::from_rgba_unmultiplied(0x1B, 0x1E, 0x27, 108)
-        } else {
-            Color32::from_rgba_unmultiplied(0x16, 0x19, 0x21, 108)
-        };
-        draw_projected_quad(&clipped, &project, u0, 0.0, u1, 1.0, fill);
-        if col > 0 {
-            draw_projected_line(
-                &clipped,
-                &project,
-                u0,
-                0.0,
-                u0,
-                1.0,
-                Stroke::new(1.0_f32, COL_DIVIDER),
-            );
-        }
-    }
     let digits = digit_count(total);
     let text_cols = (max_cols as f32).clamp(20.0, 120.0);
     let chars = text_cols + digits as f32 + 1.0 + 0.5;
     let char_w = col_w_px / chars.max(1.0);
     let font_size = (line_h_px * 0.82).min(char_w / FONT_CHAR_RATIO);
-    if line_h_px >= 4.2 && font_size >= 4.0 {
+    if line_h_px >= 4.2 && font_size >= 6.0 && !lines.is_empty() {
+        for col in 0..cols {
+            if !stats.consume(2) {
+                return;
+            }
+            let u0 = col as f32 / cols as f32;
+            let u1 = (col + 1) as f32 / cols as f32;
+            let fill = if col % 2 == 0 {
+                Color32::from_rgba_unmultiplied(0x1B, 0x1E, 0x27, 108)
+            } else {
+                Color32::from_rgba_unmultiplied(0x16, 0x19, 0x21, 108)
+            };
+            draw_projected_quad(&clipped, &project, u0, 0.0, u1, 1.0, fill);
+            if col > 0 {
+                draw_projected_line(
+                    &clipped,
+                    &project,
+                    u0,
+                    0.0,
+                    u0,
+                    1.0,
+                    Stroke::new(1.0_f32, COL_DIVIDER),
+                );
+            }
+        }
         draw_text_surface(
             &clipped,
             &project,
@@ -271,17 +258,6 @@ pub fn draw_code_grid_3d<F>(
             stats,
         );
     } else {
-        draw_strip_surface(
-            &clipped,
-            &project,
-            cols,
-            rows_per_col,
-            total,
-            lines,
-            max_cols,
-            face_h,
-            col_w_px,
-            stats,
-        );
+        draw_overview_strips_3d(&clipped, &project, node, stats);
     }
 }

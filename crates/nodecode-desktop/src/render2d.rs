@@ -1,17 +1,18 @@
 use crate::canvas::ViewportState;
 use crate::codegrid::estimate_font_size;
 use crate::colormode::node_depth;
-use crate::ffi::{FileNode, LangStats};
-use crate::lod::{draw_placeholder, DrawStats, MIN_VISIBLE_PX};
+use crate::ffi::{FileNode, ProjectIndex};
+use crate::lod::DrawStats;
 use crate::navigation::in_focus_subtree;
 use crate::tiles::{draw_directory_tile, draw_file_tile};
 use egui::{Painter, Pos2, Rect, Vec2};
 
+const QUERY_LIMIT: usize = 4096;
+
 pub fn draw_scene_2d(
     painter: &Painter,
     rect: Rect,
-    nodes: &[FileNode],
-    langs: &[LangStats],
+    index: &ProjectIndex,
     state: &mut ViewportState,
     hover_pos: Option<Pos2>,
     click_pos: Option<Pos2>,
@@ -20,15 +21,33 @@ pub fn draw_scene_2d(
     has_search: bool,
     stats: &mut DrawStats,
 ) -> (usize, Option<FileNode>) {
+    let nodes = index.nodes_slice();
+    let lang_count = index.lang_count.min(index.langs.len());
+    let langs = &index.langs[..lang_count];
     let pan = state.pan;
     let zoom = state.zoom;
     let mut count = 0usize;
     let mut focus_target: Option<FileNode> = None;
     let focused_dir = state.focused_dir_idx;
-    for (idx, node) in nodes.iter().enumerate() {
-        if idx == 0 {
+    let mut query_buf = std::mem::take(&mut state.query_buf);
+    if query_buf.len() < QUERY_LIMIT {
+        query_buf.resize(QUERY_LIMIT, 0);
+    }
+    let vw = (rect.width() / zoom).max(0.0001);
+    let vh = (rect.height() / zoom).max(0.0001);
+    let vx = -pan.x / zoom;
+    let vy = -pan.y / zoom;
+    let found = index.query_visible(vx, vy, vw, vh, zoom, zoom, &mut query_buf);
+    query_buf[..found].sort_unstable();
+    for &raw_idx in &query_buf[..found] {
+        if stats.exhausted() {
+            break;
+        }
+        let idx = raw_idx as usize;
+        if idx == 0 || idx >= nodes.len() {
             continue;
         }
+        let node = &nodes[idx];
         if !in_focus_subtree(nodes, idx, focused_dir) {
             continue;
         }
@@ -41,10 +60,6 @@ pub fn draw_scene_2d(
         let sy = rect.min.y + pan.y + node.y * zoom;
         let node_rect = Rect::from_min_size(Pos2::new(sx, sy), Vec2::new(sw, sh));
         if !rect.intersects(node_rect) {
-            if sw < MIN_VISIBLE_PX || sh < MIN_VISIBLE_PX {
-                let selected = state.selected_node == Some(idx);
-                draw_placeholder(painter, node_rect, selected);
-            }
             continue;
         }
         let is_hovered = hover_pos.map(|hp| node_rect.contains(hp)).unwrap_or(false);
@@ -70,13 +85,16 @@ pub fn draw_scene_2d(
         let selected = state.selected_node == Some(idx);
         let mode = state.color_mode;
         let depth = node_depth(nodes, idx);
-        count += 1;
         let matches_search = if has_search {
             node.name_str().to_lowercase().contains(query_lower)
         } else {
             true
         };
         if node.is_dir {
+            if !stats.consume(4) {
+                break;
+            }
+            count += 1;
             draw_directory_tile(
                 painter,
                 node_rect,
@@ -90,6 +108,9 @@ pub fn draw_scene_2d(
                 depth,
             );
             continue;
+        }
+        if !stats.consume(3) {
+            break;
         }
         let lang_name = langs
             .get(node.lang_idx as usize)
@@ -109,6 +130,7 @@ pub fn draw_scene_2d(
         } else {
             &[]
         };
+        count += 1;
         draw_file_tile(
             painter,
             node_rect,
@@ -127,5 +149,6 @@ pub fn draw_scene_2d(
             stats,
         );
     }
+    state.query_buf = query_buf;
     (count, focus_target)
 }

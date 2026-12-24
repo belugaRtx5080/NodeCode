@@ -236,12 +236,10 @@ pub fn draw_compare_center(ui: &mut Ui, state: &mut CompareState) {
                     &mut stats,
                 );
             } else {
-                let langs = &guard.langs[..guard.lang_count];
                 draw_scene_2d(
                     &clipped,
                     view_rect,
-                    guard.nodes_slice(),
-                    langs,
+                    guard.as_ref(),
                     pv,
                     None,
                     None,

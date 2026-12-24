@@ -45,6 +45,17 @@ typedef struct {
 } FileNode;
 
 typedef struct {
+    float x0, y0, x1, y1;
+    uint32_t child[4];
+    uint32_t head;
+} QuadNode;
+
+typedef struct {
+    uint32_t node_idx;
+    uint32_t next;
+} QuadEntry;
+
+typedef struct {
     double init_ms;
     double walk_fs_ms;
     double parse_lines_ms;
@@ -71,6 +82,12 @@ typedef struct {
     atomic_uint_fast64_t live_files_scanned;
     atomic_uint_fast64_t live_lines_scanned;
     atomic_bool is_scanning;
+    QuadNode *quad_nodes;
+    QuadEntry *quad_entries;
+    size_t quad_node_count;
+    size_t quad_node_capacity;
+    size_t quad_entry_count;
+    size_t quad_entry_capacity;
 } ProjectIndex;
 
 double now_ms(void);
@@ -88,5 +105,10 @@ bool project_scan_directory_progress(ProjectIndex *idx, const char *root_path, N
 void project_compute_layout(ProjectIndex *idx, float width, float height);
 void project_compute_layout_area(ProjectIndex *idx, float width, float height, bool area_all);
 void project_compute_layout_ex(ProjectIndex *idx, float width, float height, bool area_all, NodeCodeProgressFn progress, void *user);
+
+void project_quadtree_free(ProjectIndex *idx);
+void project_build_quadtree(ProjectIndex *idx, float width, float height);
+size_t project_query_visible(const ProjectIndex *idx, float vx, float vy, float vw, float vh,
+                             float scale_x, float scale_y, uint32_t *out, size_t max_out);
 
 #endif

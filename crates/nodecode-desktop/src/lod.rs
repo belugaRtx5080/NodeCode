@@ -1,12 +1,28 @@
-use egui::{Color32, Painter, Rect};
+use egui::Color32;
 
 pub const FONT_CHAR_RATIO: f32 = 0.60;
 pub const MIN_VISIBLE_PX: f32 = 3.0;
+pub const MAX_FRAME_PRIMITIVES: usize = 12_000;
 
 #[derive(Default, Clone, Copy)]
 pub struct DrawStats {
     pub code_strips: usize,
     pub text_lines: usize,
+    pub primitives: usize,
+}
+
+impl DrawStats {
+    pub fn consume(&mut self, count: usize) -> bool {
+        if self.primitives + count > MAX_FRAME_PRIMITIVES {
+            return false;
+        }
+        self.primitives += count;
+        true
+    }
+
+    pub fn exhausted(&self) -> bool {
+        self.primitives >= MAX_FRAME_PRIMITIVES
+    }
 }
 
 fn is_comment_line(line: &str) -> bool {
@@ -37,17 +53,4 @@ pub fn syntax_color(line: &str) -> Color32 {
     } else {
         Color32::from_rgb(0xC6, 0xCB, 0xD8)
     }
-}
-
-pub fn draw_placeholder(painter: &Painter, rect: Rect, selected: bool) {
-    let clip = painter.clip_rect().intersect(rect);
-    if !clip.is_positive() {
-        return;
-    }
-    let fill = if selected {
-        Color32::from_rgb(0x32, 0x36, 0x44)
-    } else {
-        Color32::from_rgb(0x20, 0x23, 0x2B)
-    };
-    painter.with_clip_rect(clip).rect_filled(rect, 0.0, fill);
 }
