@@ -191,6 +191,23 @@ fn draw_strip_surface<F>(
     }
 }
 
+
+pub fn estimate_face_font_size(node: &FileNode, face_w: f32, face_h: f32) -> f32 {
+    let actual_total = node.total_lines.max(1) as usize;
+    let total = actual_total.clamp(1, MAX_GRID_LINES);
+    let max_cols = (node.max_line_cols as usize).max(16);
+    let content = Rect::from_min_size(Pos2::ZERO, Vec2::new(face_w, face_h));
+    let plan = plan_grid(content, total, max_cols);
+    let cols = plan.cols.max(1);
+    let col_w_px = face_w / cols as f32;
+    let line_h_px = face_h / plan.rows_per_col.max(1) as f32;
+    let digits = digit_count(total);
+    let text_cols = (max_cols as f32).clamp(20.0, 120.0);
+    let chars = text_cols + digits as f32 + 1.0 + 0.5;
+    let char_w = col_w_px / chars.max(1.0);
+    (line_h_px * 0.82).min(char_w / FONT_CHAR_RATIO)
+}
+
 pub fn draw_code_grid_3d<F>(
     painter: &Painter, bounds: Rect, node: &FileNode, lines: &[String],
     face_w: f32, face_h: f32, project: F, stats: &mut DrawStats,

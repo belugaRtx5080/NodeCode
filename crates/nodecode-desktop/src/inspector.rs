@@ -119,7 +119,7 @@ fn draw_index_section(ui: &mut Ui, index: &ProjectIndex, viewport: &ViewportStat
     let scan_ms = index.telemetry.walk_fs_ms + index.telemetry.parse_lines_ms;
     let node_bytes = index.node_capacity * std::mem::size_of::<FileNode>();
     let lang_bytes = index.lang_count.min(index.langs.len()) * std::mem::size_of::<LangStats>();
-    let cache_kb = source_cache_bytes(&viewport.file_cache) as u64;
+    let cache_kb = source_cache_bytes(&viewport.source_cache) as u64;
     metric_row(ui, "Scan time", &fmt_scan_time(scan_ms));
     metric_row(
         ui,

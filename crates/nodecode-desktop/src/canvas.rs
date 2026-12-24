@@ -8,8 +8,7 @@ use crate::render3d::draw_scene_3d;
 use crate::theme::BG_VIEWPORT;
 use crate::viewport_input::apply_canvas_input;
 use egui::{Pos2, Sense, Ui, Vec2};
-use std::collections::HashMap;
-pub use crate::source::cached_lines;
+use crate::source::SourceCache;
 
 pub const DEFAULT_YAW: f32 = 0.65;
 pub const DEFAULT_PITCH: f32 = 0.75;
@@ -31,7 +30,7 @@ pub struct ViewportState {
     pub text_lines: usize,
     pub last_layout_size: Vec2,
     pub search_query: String,
-    pub file_cache: HashMap<String, Vec<String>>,
+    pub source_cache: SourceCache,
     pub yaw: f32,
     pub pitch: f32,
     pub cam_distance: f32,
@@ -63,7 +62,7 @@ impl Default for ViewportState {
             text_lines: 0,
             last_layout_size: Vec2::ZERO,
             search_query: String::new(),
-            file_cache: HashMap::new(),
+            source_cache: SourceCache::new(),
             yaw: DEFAULT_YAW,
             pitch: DEFAULT_PITCH,
             cam_distance: 0.0,

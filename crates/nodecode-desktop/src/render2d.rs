@@ -1,4 +1,5 @@
-use crate::canvas::{cached_lines, ViewportState};
+use crate::canvas::ViewportState;
+use crate::codegrid::estimate_font_size;
 use crate::colormode::node_depth;
 use crate::ffi::{FileNode, LangStats};
 use crate::lod::{draw_placeholder, DrawStats, MIN_VISIBLE_PX};
@@ -94,8 +95,20 @@ pub fn draw_scene_2d(
             .get(node.lang_idx as usize)
             .map(|l| l.name_str())
             .unwrap_or_else(|| "Other".to_string());
-        let path_str = node.path_str();
-        let code_lines = cached_lines(&mut state.file_cache, &path_str);
+        let inset = 2.0 * zoom;
+        let content = Rect::from_min_size(
+            Pos2::new(inset, inset),
+            Vec2::new((sw - inset * 2.0).max(0.0), (sh - inset * 2.0).max(0.0)),
+        );
+        let want_source = sw >= 90.0
+            && sh >= 24.0
+            && estimate_font_size(node, zoom, content) >= 6.0;
+        let code_lines: &[String] = if want_source {
+            let path_str = node.path_str();
+            state.source_cache.lines(&path_str)
+        } else {
+            &[]
+        };
         draw_file_tile(
             painter,
             node_rect,

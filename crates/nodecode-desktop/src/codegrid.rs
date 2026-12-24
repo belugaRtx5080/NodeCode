@@ -210,6 +210,28 @@ fn draw_text_grid(
     }
 }
 
+
+pub fn estimate_font_size(node: &FileNode, zoom: f32, content: Rect) -> f32 {
+    let actual_total = node.total_lines.max(1) as usize;
+    let total = actual_total.clamp(1, MAX_GRID_LINES);
+    let max_cols = (node.max_line_cols as usize).max(16);
+    let plan = if node.grid_cols > 0 && node.grid_rows_per_col > 0 {
+        GridPlan {
+            cols: node.grid_cols as usize,
+            rows_per_col: node.grid_rows_per_col as usize,
+            line_h: node.grid_line_h * zoom,
+            col_w: node.grid_col_w * zoom,
+        }
+    } else {
+        plan_grid(content, total, max_cols)
+    };
+    let digits = digit_count(total);
+    let text_cols = (max_cols as f32).clamp(20.0, 120.0);
+    let chars = text_cols + digits as f32 + 1.0 + 0.5;
+    let char_w = plan.col_w / chars;
+    (plan.line_h * 0.82).min(char_w / 0.60)
+}
+
 pub fn draw_code_grid(
     painter: &Painter,
     content: Rect,

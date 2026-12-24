@@ -2,7 +2,8 @@ use crate::blocks3d::{
     draw_dir_floor, draw_file_block, extrusion_h, project_quad, quad_bounds, DirGeom, FileGeom,
 };
 use crate::camera3d::OrbitCamera;
-use crate::canvas::{cached_lines, ViewportState};
+use crate::canvas::ViewportState;
+use crate::codegrid3d::estimate_face_font_size;
 use crate::colormode::node_depth;
 use crate::ffi::{FileNode, LangStats};
 use crate::lod::DrawStats;
@@ -160,9 +161,18 @@ pub fn draw_scene_3d(
         } else {
             true
         };
-        let path_str = node.path_str();
-        let lines = cached_lines(&mut state.file_cache, &path_str);
         let depth = node_depth(nodes, g.idx);
+        let edge_u = ((g.top[1] - g.top[0]).length() + (g.top[2] - g.top[3]).length()) * 0.5;
+        let edge_v = ((g.top[3] - g.top[0]).length() + (g.top[2] - g.top[1]).length()) * 0.5;
+        let want_source = g.top_bounds.width() >= 90.0
+            && g.top_bounds.height() >= 24.0
+            && estimate_face_font_size(node, edge_u, edge_v) >= 6.0;
+        let lines: &[String] = if want_source {
+            let path_str = node.path_str();
+            state.source_cache.lines(&path_str)
+        } else {
+            &[]
+        };
         draw_file_block(
             painter,
             cam,

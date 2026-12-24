@@ -1,5 +1,5 @@
 use crate::ffi::{FileNode, ProjectIndex};
-use std::collections::HashMap;
+use crate::source::SourceCache;
 
 pub struct SelectionSummary {
     pub name: String,
@@ -113,17 +113,8 @@ pub fn language_order(index: &ProjectIndex) -> Vec<(usize, u64)> {
     order
 }
 
-pub fn source_cache_bytes(cache: &HashMap<String, Vec<String>>) -> usize {
-    let mut total = cache.capacity()
-        * (std::mem::size_of::<String>() + std::mem::size_of::<Vec<String>>() + 9);
-    for (path, lines) in cache {
-        total += path.capacity();
-        total += lines.capacity() * std::mem::size_of::<String>();
-        for line in lines {
-            total += line.capacity();
-        }
-    }
-    total
+pub fn source_cache_bytes(cache: &SourceCache) -> usize {
+    cache.bytes()
 }
 
 pub fn cached_tile_count(index: &ProjectIndex) -> u64 {

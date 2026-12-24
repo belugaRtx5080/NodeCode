@@ -80,7 +80,7 @@ impl NodeCodeApp {
     fn trigger_scan(&mut self, path: String) {
         self.panels.active_path = path.clone();
         self.panels.new_path_input = path.clone();
-        self.viewport.file_cache.clear();
+        self.viewport.source_cache.clear();
         self.viewport.reset_view();
         self.viewport.last_layout_size = Vec2::ZERO;
         self.viewport.focused_dir_idx = 0;
@@ -273,7 +273,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v2.4.0")
+            .with_title("NodeCode v2.5.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

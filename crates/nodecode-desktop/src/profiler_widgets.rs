@@ -115,14 +115,7 @@ fn legend_entry(ui: &mut Ui, label: &str, color: Color32, bytes: u64) {
 
 pub fn draw_memory_section(ui: &mut Ui, state: &ProfilerState, index: &ProjectIndex, viewport: &ViewportState) {
     let index_bytes = (index.node_count * std::mem::size_of::<FileNode>()) as u64;
-    let cache_bytes = viewport
-        .file_cache
-        .values()
-        .map(|v| {
-            (v.capacity() * std::mem::size_of::<String>()) as u64
-                + v.iter().map(|s| s.capacity() as u64).sum::<u64>()
-        })
-        .sum::<u64>();
+    let cache_bytes = viewport.source_cache.bytes() as u64;
     let ui_bytes = (viewport.last_layout_size.x * viewport.last_layout_size.y * 4.0).max(0.0) as u64;
     let known = index_bytes + cache_bytes + ui_bytes;
     let total = state.rss_bytes.max(known).max(1);
@@ -211,7 +204,7 @@ pub fn draw_counters(ui: &mut Ui, state: &ProfilerState, index: &ProjectIndex, v
             "Code Strips / Glyphs",
             format!("{} / {}", fmt_u64_spaced(viewport.code_strips as u64), fmt_u64_spaced(viewport.text_lines as u64)),
         ),
-        ("Cached File Buffers", fmt_u64_spaced(viewport.file_cache.len() as u64)),
+        ("Cached File Buffers", fmt_u64_spaced(viewport.source_cache.len() as u64)),
         (
             "GPU Textures / Atlases",
             format!("{} / {}", fmt_u64_spaced(state.gpu_textures as u64), fmt_u64_spaced(state.glyph_atlases as u64)),

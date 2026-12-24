@@ -14,6 +14,8 @@ pub struct UiPanelsState {
     pub show_startup_details: bool,
     pub cpu_frame_ms: f64,
     pub gpu_info: String,
+    tree_rows: Vec<usize>,
+    tree_key: (usize, usize, String),
 }
 
 impl Default for UiPanelsState {
@@ -28,14 +30,57 @@ impl Default for UiPanelsState {
             show_startup_details: false,
             cpu_frame_ms: 0.0,
             gpu_info: String::new(),
+            tree_rows: Vec::new(),
+            tree_key: (0, 0, String::new()),
         }
+    }
+}
+
+impl UiPanelsState {
+    fn sync_tree_rows(&mut self, index: &ProjectIndex, query: &str) {
+        let key = (index.nodes as usize, index.node_count, query.to_string());
+        if self.tree_key == key {
+            return;
+        }
+        self.tree_key = key;
+        let nodes = index.nodes_slice();
+        if query.trim().is_empty() {
+            self.tree_rows = (0..nodes.len()).collect();
+            return;
+        }
+        let lower = query.trim().to_lowercase();
+        let mut visible = vec![false; nodes.len()];
+        for (idx, node) in nodes.iter().enumerate() {
+            if idx == 0 {
+                continue;
+            }
+            if node.name_str().to_lowercase().contains(&lower) {
+                let mut cur = idx;
+                while cur < nodes.len() && !visible[cur] {
+                    visible[cur] = true;
+                    if cur == 0 {
+                        break;
+                    }
+                    let parent = nodes[cur].parent_idx;
+                    if parent == u32::MAX || parent as usize >= nodes.len() {
+                        break;
+                    }
+                    cur = parent as usize;
+                }
+            }
+        }
+        self.tree_rows = visible
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, keep)| (*keep).then_some(idx))
+            .collect();
     }
 }
 
 pub fn draw_left_file_navigator(
     ui: &mut Ui,
     index: &ProjectIndex,
-    _panel_state: &mut UiPanelsState,
+    panel_state: &mut UiPanelsState,
     viewport: &mut ViewportState,
 ) {
     ui.add_space(4.0);
@@ -46,13 +91,17 @@ pub fn draw_left_file_navigator(
             .color(TEXT_ACTIVE),
     );
     ui.add_space(4.0);
+    panel_state.sync_tree_rows(index, &viewport.search_query);
     let nodes = index.nodes_slice();
+    let rows = &panel_state.tree_rows;
     let prev_spacing = ui.spacing().item_spacing.y;
     ui.spacing_mut().item_spacing.y = 0.0;
     let scroll_offset = if viewport.scroll_tree_to_selected {
-        viewport
-            .selected_node
-            .map(|sel| (sel as f32 * TREE_ROW_H - 72.0).max(0.0))
+        viewport.selected_node.and_then(|sel| {
+            rows.iter()
+                .position(|&idx| idx == sel)
+                .map(|row| (row as f32 * TREE_ROW_H - 72.0).max(0.0))
+        })
     } else {
         None
     };
@@ -62,8 +111,9 @@ pub fn draw_left_file_navigator(
     if let Some(offset) = scroll_offset {
         scroll = scroll.vertical_scroll_offset(offset);
     }
-    scroll.show_rows(ui, TREE_ROW_H, nodes.len(), |ui, range| {
-        for idx in range {
+    scroll.show_rows(ui, TREE_ROW_H, rows.len(), |ui, range| {
+        for row_idx in range {
+            let idx = rows[row_idx];
             let node = &nodes[idx];
             let selected = viewport.selected_node == Some(idx);
             let (rect, response) = ui.allocate_exact_size(

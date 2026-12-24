@@ -133,7 +133,7 @@ pub fn draw_profiler_module(
                 ),
                 (
                     "Cached Buffers",
-                    fmt_u64_spaced(viewport.file_cache.len() as u64),
+                    fmt_u64_spaced(viewport.source_cache.len() as u64),
                 ),
                 (
                     "GPU Textures / Atlases",
