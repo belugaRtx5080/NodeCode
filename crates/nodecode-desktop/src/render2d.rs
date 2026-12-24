@@ -1,13 +1,14 @@
 use crate::canvas::ViewportState;
-use crate::codegrid::estimate_font_size;
 use crate::colormode::node_depth;
 use crate::ffi::{FileNode, ProjectIndex};
 use crate::lod::DrawStats;
 use crate::navigation::in_focus_subtree;
-use crate::tiles::{draw_directory_tile, draw_file_tile};
+use crate::tiles::{child_dir_blocks_top, draw_directory_tile, draw_file_tile};
+use std::collections::HashSet;
 use egui::{Painter, Pos2, Rect, Vec2};
 
 const QUERY_LIMIT: usize = 4096;
+const MAX_SOURCE_TILES: usize = 64;
 
 pub fn draw_scene_2d(
     painter: &Painter,
@@ -52,7 +53,28 @@ pub fn draw_scene_2d(
     let vx = -pan.x / zoom;
     let vy = -pan.y / zoom;
     let found = index.query_visible(vx, vy, vw, vh, zoom, zoom, &mut query_buf);
-    query_buf[..found].sort_unstable();
+    query_buf[..found].sort_unstable_by(|&a, &b| {
+        let area_a = nodes.get(a as usize).map_or(0.0, |n| n.w * n.h);
+        let area_b = nodes.get(b as usize).map_or(0.0, |n| n.w * n.h);
+        area_b
+            .partial_cmp(&area_a)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.cmp(&b))
+    });
+    let mut blocked_top: HashSet<usize> = HashSet::new();
+    for &raw_idx in &query_buf[..found] {
+        let idx = raw_idx as usize;
+        if idx == 0 || idx >= nodes.len() {
+            continue;
+        }
+        let node = &nodes[idx];
+        if node.is_dir && node.parent_idx != u32::MAX {
+            if child_dir_blocks_top(nodes, node.parent_idx, idx, zoom) {
+                blocked_top.insert(node.parent_idx as usize);
+            }
+        }
+    }
+    let mut source_slots = 0usize;
     for &raw_idx in &query_buf[..found] {
         if stats.exhausted() {
             break;
@@ -109,16 +131,9 @@ pub fn draw_scene_2d(
                 break;
             }
             count += 1;
+            let show_label = !blocked_top.contains(&idx);
             draw_directory_tile(
-                painter,
-                node_rect,
-                sw,
-                sh,
-                zoom,
-                selected,
-                is_hovered,
-                node,
-                mode,
+                painter, node_rect, sw, sh, zoom, selected, is_hovered, node, show_label, mode,
                 depth,
             );
             continue;
@@ -130,14 +145,8 @@ pub fn draw_scene_2d(
             .get(node.lang_idx as usize)
             .map(|l| l.name_str())
             .unwrap_or_else(|| "Other".to_string());
-        let inset = 2.0 * zoom;
-        let content = Rect::from_min_size(
-            Pos2::new(inset, inset),
-            Vec2::new((sw - inset * 2.0).max(0.0), (sh - inset * 2.0).max(0.0)),
-        );
-        let font_size = estimate_font_size(node, zoom, content);
-        let want_source = sw >= 64.0 && font_size >= 6.0;
-        let code_lines: &[String] = if want_source {
+        let code_lines: &[String] = if sw >= 8.0 && sh >= 5.0 && source_slots < MAX_SOURCE_TILES {
+            source_slots += 1;
             let path_str = node.path_str();
             state.source_cache.lines(&path_str)
         } else {
@@ -145,21 +154,8 @@ pub fn draw_scene_2d(
         };
         count += 1;
         draw_file_tile(
-            painter,
-            node_rect,
-            sw,
-            sh,
-            zoom,
-            node,
-            &lang_name,
-            selected,
-            is_hovered,
-            matches_search,
-            has_search,
-            mode,
-            depth,
-            code_lines,
-            stats,
+            painter, node_rect, sw, sh, zoom, node, &lang_name, selected, is_hovered,
+            matches_search, has_search, mode, depth, code_lines, stats,
         );
     }
     state.query_buf = query_buf;

@@ -1,6 +1,6 @@
 [package]
 name = "nodecode"
-version = "2.8.0"
+version = "3.0.0"
 edition = "2021"
 
 [dependencies]
@@ -8,3 +8,4 @@ eframe = { version = "0.31.1", features = ["wgpu"] }
 egui = "0.31.1"
 glow = "0.16.0"
 bytemuck = { version = "1", features = ["derive"] }
+ab_glyph = "0.2.33"

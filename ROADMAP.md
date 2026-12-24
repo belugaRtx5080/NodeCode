@@ -1,26 +1,19 @@
-# NodeCode Performance & Scale Roadmap (v2.5.0 -> v2.7.0)
+# NodeCode v3.0.0 — True GPU Font-Glyph Atlas & Clean Silicon Layout
 
-Follow `AGENTS.md` strictly at all times: keep the project name **NodeCode**, English only (code, UI, reasoning, commits), zero comments (except `// TODO:`), zero emojis or decorative Unicode symbols, sharp `0-1px` corners, matte dark charcoal UI, and space-separated numbers (`124 568 973`). Work sequentially through all phases without stopping or spawning subagents, compiling cleanly with zero warnings, bumping versions, committing on `main`, and pushing to `origin main`.
+Follow `AGENTS.md` strictly at all times: keep the project name **NodeCode**, English only (code, UI, reasoning, commits), zero comments (except `// TODO:`), zero emojis or decorative Unicode symbols, sharp `0-1px` corners, matte dark charcoal UI (`#111215` / `#16181D`), and space-separated numbers. Compile cleanly via `make desktop` with zero warnings, bump version to `3.0.0`, commit on `main`, and push to `origin main`.
 
-## Phase 1: Bounded LRU Source Cache & Virtualized Tree UI (v2.5.0)
-- **Fix 18 GB RAM Bloat (`crates/nodecode-desktop/src/canvas.rs`)**:
-  - Replace the unbounded `file_cache` `HashMap` with a strict **bounded LRU cache** capped at **64 files** (`<= 16 MB` total memory), evicting least-recently-used files immediately.
-  - Only load file contents from disk when a file tile is BOTH inside the viewport frustum AND zoomed in enough to render readable text (`screen_w >= 90.0 && screen_h >= 24.0 && font_size >= 6.0`). Never load file contents at overview zoom.
-- **Virtualize Left Directory Tree (`crates/nodecode-desktop/src/panels.rs`)**:
-  - Replace full-tree iteration inside `ScrollArea` with `ScrollArea::show_rows(...)` virtualized row rendering over a pre-filtered flat index list of visible directories/files so rendering a 780,000-node tree costs `< 0.1 ms` per frame.
-- Compile via `make desktop` (zero warnings), bump version to `2.5.0` in `crates/nodecode-desktop/Cargo.toml` and `main.rs`, commit on `main`, and push to `origin main`.
+## Phase 1: Remove Fake White Strips & Dirty Overlays (`crates/nodecode-desktop/src/canvas.rs`, `gpu_canvas.rs`)
+- Completely delete all synthetic white horizontal code-strip drawing code (`line_segment` white bars) and delete the diagonal hatch overlay drawn on top of file tiles.
+- Move subtle `1px` diagonal hatching (`#171920`) exclusively to the empty canvas background and non-code directory margins.
+- Fix overlapping directory labels: only render a directory's header label if it has no child directories covering its top edge AND its screen width is `>= 80px` and screen height is `>= 22px`.
 
-## Phase 2: Quadtree Spatial Indexing & 12,000-Primitive Frame Budget (v2.6.0)
-- **Eliminate 18 Million CPU Line Segments (`core/src/treemap.c`, `crates/nodecode-desktop/src/canvas.rs`)**:
-  - Build a flat **Spatial Quadtree** (or area-sorted bounding-volume hierarchy) over `ProjectIndex` immediately after layout computation so frustum queries only visit nodes intersecting the camera viewport and skip sub-pixel branches (`screen_w < 2.0 || screen_h < 2.0`) in `O(log N)` time without iterating all 787,354 nodes.
-  - Enforce a strict **per-frame primitive budget (`MAX_FRAME_PRIMITIVES = 12_000`)** and **LOD strip cap**:
-    - For overview tiles (`font_size < 6.0`), render a single filled tile rect + `1px` border + at most **3 to 6 batched horizontal code-density strips** (never 18 million individual line segments on CPU), preserving the dense silicon-die visual look at **280 FPS** even on 124M+ lines of code.
-    - For zoomed-in tiles (`font_size >= 6.0`), render full readable monospace source lines from the 64-file LRU cache, clipped strictly to the visible viewport slice of the file.
-- Compile via `make desktop` (zero warnings), bump version to `2.6.0`, commit on `main`, and push to `origin main`.
+## Phase 2: GPU Instanced Monospace Glyph Atlas (`crates/nodecode-desktop/src/glyph_atlas.rs`, `gpu_canvas.rs`)
+- Build a compact `512x512` R8 monochrome **Monospace Font Glyph Atlas** texture at startup containing printable ASCII characters (`32..126`) rasterized cleanly at `12px` cell size.
+- In `gpu_canvas.rs`, add a dedicated `wgpu` **Instanced Glyph Pipeline** alongside the `wgpu` Tile/Border Pipeline:
+  - Each glyph instance stores `world_pos: vec2<f32>`, `world_size: vec2<f32>`, `uv_min: vec2<f32>`, `uv_max: vec2<f32>`, and `color: vec4<f32>` (muted syntax tint: `#8A94A6` identifiers, `#6E88A8` keywords, `#586070` comments, `#7C8E82` strings).
+  - For visible file tiles inside the camera frustum (prioritized by largest screen area, up to `120 000` glyph quads per frame at 280 FPS on RTX 5080), emit actual character glyph instances positioned cleanly in multi-column layout inside each file tile.
+  - Because every character is a real GPU-instanced textured quad in world space, zooming out shrinks the actual source code smoothly down to crisp 1-2px micro-text texture, and zooming in reveals crystal-clear readable source code with zero drift, zero white bars, and zero CPU bottleneck.
 
-## Phase 3: GPU Instanced `wgpu` Renderer & CLI Scale Parity (v2.7.0)
-- **Hardware-Accelerated GPU Tile Batching (`crates/nodecode-desktop/src/gpu_canvas.rs`, `canvas.rs`)**:
-  - Add an optional/automatic **custom `wgpu` paint callback** (`egui_wgpu::Callback`) that uploads visible tile instances (`pos`, `size`, `color`, `density_seed`, `selected`) into a GPU vertex/instance buffer and draws silicon-die micro-line patterns procedurally in the fragment shader in **1 draw call** at 280 FPS.
-- **Scale Parity in `nodecode-cli` (`crates/nodecode-cli/src/treemap_tui.rs`)**:
-  - Apply the same viewport frustum culling and sub-cell pruning to the terminal 2D visualizer so opening a 124M-line directory in `nodecode-cli` stays instant (`< 16 ms` per frame).
-- Compile all targets cleanly via `make all` (`./nodecode` and `./nodecode-cli`) with zero warnings, bump version to `2.7.0` across workspace, commit on `main`, and push to `origin main`.
+## Phase 3: Clean Layout Proportions & Release `v3.0.0`
+- Ensure the silicon treemap fills `96%` of the central viewport with balanced `12px` margins and `1px` crisp borders (`#262A34`).
+- Compile via `make desktop` (zero warnings), bump version to `3.0.0` in `crates/nodecode-desktop/Cargo.toml` and `main.rs`, commit on `main`, and push to `origin main`.

@@ -3,7 +3,6 @@ mod camera3d;
 mod blocks3d;
 mod breadcrumbs;
 mod canvas;
-mod code_overlay;
 mod codegrid;
 mod codegrid3d;
 mod colormode;
@@ -11,7 +10,13 @@ mod compare;
 mod compare_sidebar;
 mod compare_view;
 mod ffi;
+mod glyph_atlas;
+mod glyph_render;
 mod gpu_canvas;
+mod gpu_tiles;
+mod gpu_util;
+mod gpu_shaders;
+mod hatch;
 mod graphics;
 mod header;
 mod inspector;
@@ -58,7 +63,6 @@ struct NodeCodeApp {
     progress: Arc<PrepProgress>,
     window_init_ms: f64,
 }
-
 impl NodeCodeApp {
     fn new(cc: &eframe::CreationContext<'_>, start_ms: f64) -> Self {
         apply_low_profile_theme(&cc.egui_ctx);
@@ -90,7 +94,6 @@ impl NodeCodeApp {
         app.trigger_scan(initial_path);
         app
     }
-
     fn trigger_scan(&mut self, path: String) {
         self.panels.active_path = path.clone();
         self.panels.new_path_input = path.clone();
@@ -131,7 +134,6 @@ impl NodeCodeApp {
         });
     }
 }
-
 impl eframe::App for NodeCodeApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let frame_t0 = unsafe { now_ms() };
@@ -150,7 +152,6 @@ impl eframe::App for NodeCodeApp {
         ) {
             pending_scan = Some(path);
         }
-
         let panel_frame = egui::Frame::NONE
             .fill(BG_PANEL)
             .stroke(Stroke::new(1.0_f32, BORDER))
@@ -190,7 +191,6 @@ impl eframe::App for NodeCodeApp {
                     });
             }
         }
-
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(BG_VIEWPORT))
             .show(ctx, |ui| {
@@ -287,7 +287,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v2.8.0")
+            .with_title("NodeCode v3.0.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

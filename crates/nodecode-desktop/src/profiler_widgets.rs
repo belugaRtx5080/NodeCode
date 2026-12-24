@@ -201,8 +201,8 @@ pub fn draw_counters(ui: &mut Ui, state: &ProfilerState, index: &ProjectIndex, v
         ("Loaded Nodes", fmt_u64_spaced(index.node_count as u64)),
         ("Visible Elements", fmt_u64_spaced(viewport.visible_elements as u64)),
         (
-            "Code Strips / Glyphs",
-            format!("{} / {}", fmt_u64_spaced(viewport.code_strips as u64), fmt_u64_spaced(viewport.text_lines as u64)),
+            "Glyph Quads / Lines",
+            format!("{} / {}", fmt_u64_spaced(viewport.glyph_quads as u64), fmt_u64_spaced(viewport.text_lines as u64)),
         ),
         ("Cached File Buffers", fmt_u64_spaced(viewport.source_cache.len() as u64)),
         (

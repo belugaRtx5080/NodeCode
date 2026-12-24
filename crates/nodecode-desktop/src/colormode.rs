@@ -111,7 +111,7 @@ fn mode_base(
             } else {
                 mix_color(
                     (accent.r(), accent.g(), accent.b()),
-                    Color32::from_rgb(0x26, 0x29, 0x33),
+                    Color32::from_rgb(0x26, 0x2A, 0x34),
                     0.35,
                 )
             };
@@ -205,7 +205,7 @@ pub fn dir_tile_palette(
     } else if hovered {
         Color32::from_rgb(0x33, 0x38, 0x46)
     } else {
-        Color32::from_rgb(0x26, 0x29, 0x33)
+        Color32::from_rgb(0x26, 0x2A, 0x34)
     };
     (fill, stroke)
 }

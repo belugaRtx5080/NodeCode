@@ -4,10 +4,7 @@ use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, Vec2};
 
 const MAX_GRID_LINES: usize = 1024;
 const COL_DIVIDER: Color32 = Color32::from_rgb(0x23, 0x26, 0x30);
-fn hairline_color() -> Color32 {
-    Color32::from_rgba_unmultiplied(0x7E, 0x89, 0xA3, 42)
-}
-const GUTTER_TEXT: Color32 = Color32::from_rgb(0x62, 0x68, 0x78);
+const GUTTER_TEXT: Color32 = Color32::from_rgb(0x58, 0x60, 0x70);
 
 pub struct GridPlan {
     pub cols: usize,
@@ -49,23 +46,6 @@ pub fn plan_grid(content: Rect, total_lines: usize, max_cols: usize) -> GridPlan
     }
 }
 
-pub fn hash_fraction(index: usize) -> (f32, f32) {
-    let h = index.wrapping_mul(2654435761) ^ (index >> 3);
-    let start = ((h % 17) as f32) / 100.0;
-    let len = 0.25 + (((h >> 8) % 65) as f32) / 100.0;
-    (start, len.min(1.0 - start))
-}
-
-pub fn line_color(line: Option<&String>, _index: usize) -> Color32 {
-    match line {
-        Some(text) => {
-            let c = syntax_color(text);
-            Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 220)
-        }
-        None => hairline_color(),
-    }
-}
-
 pub fn plan_for_node(node: &FileNode, content: Rect, zoom: f32, total: usize) -> GridPlan {
     let max_cols = (node.max_line_cols as usize).max(16);
     if node.grid_cols > 0 && node.grid_rows_per_col > 0 {
@@ -78,17 +58,6 @@ pub fn plan_for_node(node: &FileNode, content: Rect, zoom: f32, total: usize) ->
     } else {
         plan_grid(content, total, max_cols)
     }
-}
-
-pub fn estimate_font_size(node: &FileNode, zoom: f32, content: Rect) -> f32 {
-    let total = (node.total_lines.max(1) as usize).clamp(1, MAX_GRID_LINES);
-    let max_cols = (node.max_line_cols as usize).max(16);
-    let plan = plan_for_node(node, content, zoom, total);
-    let digits = digit_count(total);
-    let text_cols = (max_cols as f32).clamp(20.0, 120.0);
-    let chars = text_cols + digits as f32 + 1.0 + 0.5;
-    let char_w = plan.col_w / chars;
-    (plan.line_h * 0.82).min(char_w / 0.60)
 }
 
 fn draw_text_grid(
@@ -106,8 +75,8 @@ fn draw_text_grid(
     if !clip.is_positive() || plan.col_w <= 0.0 || plan.line_h <= 0.0 {
         return;
     }
-    let font = FontId::monospace(font_size.max(5.5));
-    let num_font = FontId::monospace((font_size * 0.86).max(4.5));
+    let font = FontId::monospace(font_size.max(1.0));
+    let num_font = FontId::monospace((font_size * 0.86).max(1.0));
     let gutter_cols = digits as f32 + 1.0;
     let gutter_w = gutter_cols * char_w;
     let max_chars =
@@ -142,6 +111,9 @@ fn draw_text_grid(
             if line_idx >= total {
                 break;
             }
+            let Some(line) = lines.get(line_idx) else {
+                continue;
+            };
             if !stats.consume(2) {
                 return;
             }
@@ -154,57 +126,23 @@ fn draw_text_grid(
                 num_font.clone(),
                 GUTTER_TEXT,
             );
-            if let Some(line) = lines.get(line_idx) {
-                if max_chars > 0 && !line.trim().is_empty() {
-                    let visible: String = line.chars().take(max_chars).collect();
-                    clipped.text(
-                        Pos2::new(x0 + gutter_w + 1.0, center_y),
-                        Align2::LEFT_CENTER,
-                        visible,
-                        font.clone(),
-                        syntax_color(line),
-                    );
-                    stats.text_lines += 1;
-                }
-                stats.code_strips += 1;
+            if max_chars > 0 && !line.trim().is_empty() {
+                let visible: String = line.chars().take(max_chars).collect();
+                clipped.text(
+                    Pos2::new(x0 + gutter_w + 1.0, center_y),
+                    Align2::LEFT_CENTER,
+                    visible,
+                    font.clone(),
+                    syntax_color(line),
+                );
+                stats.text_lines += 1;
+                stats.glyph_quads += line.chars().take(max_chars).count();
             }
         }
     }
 }
 
 pub fn draw_code_grid(
-    painter: &Painter,
-    content: Rect,
-    node: &FileNode,
-    zoom: f32,
-    lines: &[String],
-    stats: &mut DrawStats,
-) {
-    if content.width() <= 1.0 || content.height() <= 1.0 || zoom <= 0.0 {
-        return;
-    }
-    let actual_total = node.total_lines.max(lines.len() as u32) as usize;
-    let total = actual_total.clamp(1, MAX_GRID_LINES);
-    let max_cols = (node.max_line_cols as usize).max(16);
-    let plan = plan_for_node(node, content, zoom, total);
-    let digits = digit_count(total);
-    let text_cols = (max_cols as f32).clamp(20.0, 120.0);
-    let chars = text_cols + digits as f32 + 1.0 + 0.5;
-    let char_w = plan.col_w / chars;
-    let font_size = (plan.line_h * 0.82).min(char_w / 0.60);
-    if font_size >= 6.0 && !lines.is_empty() {
-        draw_text_grid(
-            painter, content, &plan, total, lines, char_w, font_size, digits, stats,
-        );
-    } else if content.width() >= 14.0 && content.height() >= 8.0 {
-        let resident = if lines.is_empty() { None } else { Some(lines) };
-        crate::code_overlay::draw_medium_strips(
-            painter, content, node, zoom, resident, stats,
-        );
-    }
-}
-
-pub fn draw_text_overlay(
     painter: &Painter,
     content: Rect,
     node: &FileNode,
@@ -224,9 +162,7 @@ pub fn draw_text_overlay(
     let chars = text_cols + digits as f32 + 1.0 + 0.5;
     let char_w = plan.col_w / chars;
     let font_size = (plan.line_h * 0.82).min(char_w / 0.60);
-    if font_size >= 6.0 {
-        draw_text_grid(
-            painter, content, &plan, total, lines, char_w, font_size, digits, stats,
-        );
-    }
+    draw_text_grid(
+        painter, content, &plan, total, lines, char_w, font_size, digits, stats,
+    );
 }

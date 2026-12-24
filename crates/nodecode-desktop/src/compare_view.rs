@@ -1,6 +1,7 @@
 use crate::camera3d::{fit_distance, key_translation, OrbitCamera};
 use crate::canvas::ViewportState;
 use crate::colormode::ColorMode;
+use crate::hatch::draw_diagonal_hatch;
 use crate::compare::CompareState;
 use crate::ffi::{fmt_mb_spaced, fmt_u64_spaced};
 use crate::lod::DrawStats;
@@ -120,6 +121,7 @@ pub fn draw_compare_center(ui: &mut Ui, state: &mut CompareState) {
     let (response, painter) = ui.allocate_painter(available, Sense::click_and_drag());
     let rect = response.rect;
     painter.rect_filled(rect, 0.0, BG_VIEWPORT);
+    draw_diagonal_hatch(&painter, rect);
     let dt = ui.input(|i| i.stable_dt).clamp(0.001, 0.05);
     handle_shared_input(ui, &response, rect, &mut state.master, dt);
     let project_count = state.projects.len();

@@ -10,6 +10,7 @@ use crate::lod::DrawStats;
 use crate::navigation::in_focus_subtree;
 use egui::{Painter, Pos2, Rect};
 use std::cmp::Ordering;
+use std::collections::HashSet;
 
 fn point_in_quad(p: Pos2, q: &[Pos2; 4]) -> bool {
     let mut pos = false;
@@ -43,9 +44,15 @@ pub fn draw_scene_3d(
 ) -> (usize, Option<FileNode>) {
     let mut dirs: Vec<DirGeom> = Vec::new();
     let mut files: Vec<FileGeom> = Vec::new();
+    let mut blocked_top: HashSet<usize> = HashSet::new();
     for (idx, node) in nodes.iter().enumerate() {
         if idx == 0 || node.w <= 0.0 || node.h <= 0.0 {
             continue;
+        }
+        if node.is_dir && node.parent_idx != u32::MAX
+            && crate::tiles::child_dir_blocks_top(nodes, node.parent_idx, idx, 1.0)
+        {
+            blocked_top.insert(node.parent_idx as usize);
         }
         if !in_focus_subtree(nodes, idx, state.focused_dir_idx) {
             continue;
@@ -148,7 +155,8 @@ pub fn draw_scene_3d(
         let selected = state.selected_node == Some(g.idx);
         let hovered = state.hovered_node == Some(g.idx);
         let depth = node_depth(nodes, g.idx);
-        draw_dir_floor(painter, g, node, selected, hovered, mode, depth);
+        let show_label = !blocked_top.contains(&g.idx);
+        draw_dir_floor(painter, g, node, selected, hovered, mode, depth, show_label);
         drawn += 1;
     }
     for g in &files {

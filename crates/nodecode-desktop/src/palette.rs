@@ -46,7 +46,7 @@ pub fn lang_palette(lang_name: &str, selected: bool, hovered: bool) -> (Color32,
     } else if hovered {
         mix_color((0x36, 0x3A, 0x46), sig, 0.24)
     } else {
-        mix_color((0x26, 0x29, 0x33), sig, 0.16)
+        mix_color((0x26, 0x2A, 0x34), sig, 0.16)
     };
     (fill, stroke)
 }

@@ -124,10 +124,10 @@ pub fn draw_profiler_module(
                 ("Loaded Nodes", fmt_u64_spaced(index.node_count as u64)),
                 ("Visible Elements", fmt_u64_spaced(viewport.visible_elements as u64)),
                 (
-                    "Code Strips / Glyphs",
+                    "Glyph Quads / Lines",
                     format!(
                         "{} / {}",
-                        fmt_u64_spaced(viewport.code_strips as u64),
+                        fmt_u64_spaced(viewport.glyph_quads as u64),
                         fmt_u64_spaced(viewport.text_lines as u64)
                     ),
                 ),
@@ -170,8 +170,8 @@ pub fn draw_profiler_overlay(
     let tex = ctx.tex_manager();
     let guard = tex.read();
     let mut atlases = 0usize;
-    for (_, meta) in guard.allocated() {
-        let name = meta.name.to_ascii_lowercase();
+    for (_, tile_meta) in guard.allocated() {
+        let name = tile_meta.name.to_ascii_lowercase();
         if name.contains("font") || name.contains("atlas") {
             atlases += 1;
         }

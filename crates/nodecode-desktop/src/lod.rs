@@ -6,7 +6,7 @@ pub const MAX_FRAME_PRIMITIVES: usize = 12_000;
 
 #[derive(Clone, Copy)]
 pub struct DrawStats {
-    pub code_strips: usize,
+    pub glyph_quads: usize,
     pub text_lines: usize,
     pub primitives: usize,
     pub limit: usize,
@@ -15,7 +15,7 @@ pub struct DrawStats {
 impl Default for DrawStats {
     fn default() -> Self {
         Self {
-            code_strips: 0,
+            glyph_quads: 0,
             text_lines: 0,
             primitives: 0,
             limit: MAX_FRAME_PRIMITIVES,
@@ -55,14 +55,14 @@ const IMPORT_PREFIXES: [&str; 5] = ["use ", "import ", "from ", "let ", "return 
 pub fn syntax_color(line: &str) -> Color32 {
     let t = line.trim_start();
     if is_comment_line(line) {
-        Color32::from_rgb(0x6A, 0x70, 0x80)
+        Color32::from_rgb(0x58, 0x60, 0x70)
     } else if KEYWORD_PREFIXES.iter().any(|k| t.starts_with(k)) {
-        Color32::from_rgb(0x9C, 0xAD, 0xC8)
+        Color32::from_rgb(0x6E, 0x88, 0xA8)
     } else if IMPORT_PREFIXES.iter().any(|k| t.starts_with(k)) {
-        Color32::from_rgb(0x86, 0x93, 0xA8)
+        Color32::from_rgb(0x6E, 0x88, 0xA8)
     } else if t.starts_with('"') || t.starts_with('\'') {
-        Color32::from_rgb(0xA1, 0xA8, 0x9E)
+        Color32::from_rgb(0x7C, 0x8E, 0x82)
     } else {
-        Color32::from_rgb(0xC6, 0xCB, 0xD8)
+        Color32::from_rgb(0x8A, 0x94, 0xA6)
     }
 }

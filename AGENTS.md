@@ -40,3 +40,9 @@
 - **Commit Discipline**: After completing any feature, fix, or refactor that compiles cleanly with zero warnings, create a Git commit on branch `main` with a concise English summary of what was added or changed.
 - **Version Bumping**: Increment the project version in `Cargo.toml` and application header (`v0.1.0` -> `v0.1.1` for fixes, `v0.2.0` for features, `v1.0.0` for major milestones) whenever preparing a release milestone.
 - **Remote Repository**: Target GitHub repository is `https://github.com/belugaRtx5080/NodeCode` (branch `main`). Always keep `LICENSE` intact and push verified commits with `git push origin main`.
+
+## 8. Strict Glyph-Only Code Rendering (No Fake White Bars)
+- **Zero Fake White Line Strips**: NEVER draw synthetic white horizontal bars (`line_segment` strips) or white rectangles as fake code placeholders.
+- **True Glyph Rendering at All Distances**: File tiles must render actual source code characters using a pre-baked monospace font glyph atlas on the GPU (`wgpu` instanced glyph quad pipeline). At overview zoom, tiny 1-2px glyph quads naturally form authentic code texture; at close zoom, the exact same glyphs are readable text without mode switching.
+- **Subtle Background Hatching Only**: Diagonal hatching (`1px` subtle dark lines, `alpha 18`) belongs ONLY on the empty viewport background and empty directory padding, NEVER over the top of source code text.
+- **WGSL Keywords**: Never name WGSL shader struct fields `meta` (reserved keyword); use `tile_meta` instead.

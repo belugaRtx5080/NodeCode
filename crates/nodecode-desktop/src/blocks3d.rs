@@ -76,6 +76,7 @@ pub fn draw_dir_floor(
     hovered: bool,
     mode: ColorMode,
     depth: usize,
+    show_label: bool,
 ) {
     let (fill, stroke_col) = if mode == ColorMode::Depth {
         let (base_fill, base_stroke) = dir_tile_palette(depth, mode, selected, hovered);
@@ -108,7 +109,7 @@ pub fn draw_dir_floor(
         (fill, stroke_col)
     };
     draw_quad(painter, g.quad, fill, Stroke::new(1.0_f32, stroke_col));
-    if g.bounds.width() > 72.0 && g.bounds.height() > 18.0 {
+    if show_label && g.bounds.width() >= 80.0 && g.bounds.height() >= 22.0 {
         let total_loc = node.code_lines + node.comment_lines + node.blank_lines;
         let label = format!("{}  |  {} loc", node.name_str(), fmt_u64_spaced(total_loc));
         let clip = g.bounds.intersect(painter.clip_rect());

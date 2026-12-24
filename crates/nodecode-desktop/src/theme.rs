@@ -3,11 +3,12 @@ use egui::{
 };
 
 pub const BG_BAR: Color32 = Color32::from_rgb(0x12, 0x13, 0x17);
-pub const BG_PANEL: Color32 = Color32::from_rgb(0x14, 0x15, 0x19);
+pub const BG_PANEL: Color32 = Color32::from_rgb(0x16, 0x18, 0x1D);
 pub const BG_VIEWPORT: Color32 = Color32::from_rgb(0x11, 0x12, 0x15);
 pub const BG_CONTROL: Color32 = Color32::from_rgb(0x18, 0x1A, 0x20);
 pub const BG_CONTROL_HOVER: Color32 = Color32::from_rgb(0x20, 0x23, 0x2C);
-pub const BORDER: Color32 = Color32::from_rgb(0x26, 0x29, 0x33);
+pub const BORDER: Color32 = Color32::from_rgb(0x26, 0x2A, 0x34);
+pub const HATCH: Color32 = Color32::from_rgb(0x17, 0x19, 0x20);
 pub const TEXT_ACTIVE: Color32 = Color32::from_rgb(0xD6, 0xDA, 0xE6);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x9A, 0xA0, 0xB2);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(0x66, 0x6C, 0x7C);

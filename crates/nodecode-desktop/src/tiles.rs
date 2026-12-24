@@ -1,11 +1,30 @@
 use crate::codegrid::draw_code_grid;
 use crate::colormode::{dir_tile_palette, file_tile_palette, ColorMode};
 use crate::ffi::{fmt_mb_spaced, fmt_u64_spaced, FileNode};
+use crate::hatch::draw_diagonal_hatch;
 use crate::lod::DrawStats;
 use crate::theme::BORDER;
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
 const DIR_HEADER_WORLD_H: f32 = 14.0;
+const MIN_HEADER_W: f32 = 80.0;
+const MIN_HEADER_H: f32 = 22.0;
+
+pub fn child_dir_blocks_top(nodes: &[FileNode], parent_idx: u32, child_idx: usize, zoom: f32) -> bool {
+    let Some(parent) = nodes.get(parent_idx as usize) else {
+        return false;
+    };
+    let Some(child) = nodes.get(child_idx) else {
+        return false;
+    };
+    if !parent.is_dir || !child.is_dir || child.parent_idx != parent_idx {
+        return false;
+    }
+    let header_world = (DIR_HEADER_WORLD_H * zoom).clamp(11.0, 20.0) / zoom.max(0.0001);
+    let overlaps_x = child.x < parent.x + parent.w && child.x + child.w > parent.x;
+    let overlaps_y = child.y < parent.y + header_world && child.y + child.h > parent.y;
+    overlaps_x && overlaps_y
+}
 
 pub fn draw_directory_tile(
     painter: &Painter,
@@ -16,18 +35,22 @@ pub fn draw_directory_tile(
     selected: bool,
     hovered: bool,
     node: &FileNode,
+    show_label: bool,
     mode: ColorMode,
     depth: usize,
 ) {
     let (fill, stroke_col) = dir_tile_palette(depth, mode, selected, hovered);
     painter.rect_filled(node_rect, 0.0, fill);
+    draw_diagonal_hatch(painter, node_rect);
     painter.rect_stroke(
         node_rect,
         0.0,
         Stroke::new(1.0_f32, stroke_col),
         StrokeKind::Middle,
     );
-    draw_directory_header(painter, node_rect, sw, sh, zoom, node);
+    if show_label && sw >= MIN_HEADER_W && sh >= MIN_HEADER_H {
+        draw_directory_header(painter, node_rect, sw, sh, zoom, node);
+    }
 }
 
 pub fn draw_directory_header(
@@ -38,7 +61,7 @@ pub fn draw_directory_header(
     zoom: f32,
     node: &FileNode,
 ) {
-    if sw < 48.0 || sh < 16.0 {
+    if sw < MIN_HEADER_W || sh < MIN_HEADER_H {
         return;
     }
     let header_h = (DIR_HEADER_WORLD_H * zoom).clamp(11.0, 20.0).min(sh).round();
@@ -94,14 +117,7 @@ pub fn draw_file_tile(
     stats: &mut DrawStats,
 ) {
     let (fill, stroke_col, accent) = file_tile_palette(
-        node,
-        lang_name,
-        mode,
-        depth,
-        selected,
-        hovered,
-        matches_search,
-        has_search,
+        node, lang_name, mode, depth, selected, hovered, matches_search, has_search,
     );
     painter.rect_filled(node_rect, 0.0, fill);
     let border_col = if selected { accent } else { stroke_col };
@@ -119,7 +135,10 @@ pub fn draw_file_tile(
         Stroke::new(1.0_f32, accent),
     );
     let inset = 2.0 * zoom;
-    let content_rect = Rect::from_min_max(node_rect.min + Vec2::splat(inset), node_rect.max - Vec2::splat(inset));
+    let content_rect = Rect::from_min_max(
+        node_rect.min + Vec2::splat(inset),
+        node_rect.max - Vec2::splat(inset),
+    );
     if content_rect.width() <= 0.5 || content_rect.height() <= 0.5 {
         return;
     }
