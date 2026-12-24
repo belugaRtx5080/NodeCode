@@ -118,19 +118,6 @@ impl ProjectIndex {
         unsafe { project_compute_layout(self, w, h) };
     }
 
-    pub fn reset_layout_coords(&mut self) {
-        if self.nodes.is_null() || self.node_count == 0 {
-            return;
-        }
-        let nodes = unsafe { std::slice::from_raw_parts_mut(self.nodes, self.node_count) };
-        for node in nodes {
-            node.x = 0.0;
-            node.y = 0.0;
-            node.w = 0.0;
-            node.h = 0.0;
-        }
-    }
-
     pub fn nodes_slice(&self) -> &[FileNode] {
         if self.nodes.is_null() || self.node_count == 0 {
             &[]

@@ -1,3 +1,4 @@
+use crate::ffi::FileNode;
 use crate::theme::{ACCENT, TEXT};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -5,85 +6,28 @@ use ratatui::style::{Color, Style};
 
 const DIR_BG: Color = Color::Rgb(0x16, 0x18, 0x1D);
 const DIR_BORDER: Color = Color::Rgb(0x3A, 0x40, 0x4E);
-const DIR_TITLE: Color = Color::Rgb(0xC4, 0xC9, 0xD6);
-const FILE_BG: Color = Color::Rgb(0x0C, 0x0D, 0x10);
+const DIR_TITLE: Color = Color::Rgb(0xD6, 0xDA, 0xE6);
+const FILE_BG: Color = Color::Rgb(0x19, 0x1B, 0x22);
+const FILE_BORDER: Color = Color::Rgb(0x26, 0x29, 0x33);
 const DEFAULT_TINT: Color = Color::Rgb(0x8A, 0x92, 0xA4);
-
-const LANG_TINTS: [Color; 12] = [
-    Color::Rgb(0x8A, 0x9A, 0xB4),
-    Color::Rgb(0x9B, 0x9F, 0xAB),
-    Color::Rgb(0x7F, 0x8F, 0x9E),
-    Color::Rgb(0x86, 0x92, 0xA0),
-    Color::Rgb(0x94, 0x9B, 0xB2),
-    Color::Rgb(0x7E, 0x86, 0x96),
-    Color::Rgb(0xA8, 0xAD, 0xB8),
-    Color::Rgb(0x73, 0x80, 0x92),
-    Color::Rgb(0x8E, 0x96, 0x9F),
-    Color::Rgb(0x9A, 0xA0, 0xAE),
-    Color::Rgb(0xB0, 0xB3, 0xBC),
-    Color::Rgb(0x78, 0x84, 0x9C),
-];
-
-#[derive(Clone, Copy)]
-pub struct SrcBox {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
 
 pub fn default_tint() -> Color {
     DEFAULT_TINT
 }
 
 pub fn language_tint(name: &str) -> Color {
-    let mut hash: u32 = 2166136261;
-    for byte in name.bytes() {
-        hash ^= byte as u32;
-        hash = hash.wrapping_mul(16777619);
+    match name {
+        "C" => Color::Rgb(0x7C, 0x93, 0xAA),
+        "C++" => Color::Rgb(0x93, 0x88, 0xAE),
+        "Rust" => Color::Rgb(0xAE, 0x84, 0x74),
+        "Python" => Color::Rgb(0x82, 0xA0, 0x92),
+        "JavaScript" => Color::Rgb(0xAC, 0x9E, 0x72),
+        "TypeScript" => Color::Rgb(0x7C, 0x93, 0xAA),
+        "Shader" => Color::Rgb(0x78, 0xA2, 0xA5),
+        "Shell" => Color::Rgb(0x8A, 0x9B, 0x84),
+        "Config" | "Text" => Color::Rgb(0x9A, 0x9F, 0xAB),
+        _ => DEFAULT_TINT,
     }
-    LANG_TINTS[(hash as usize) % LANG_TINTS.len()]
-}
-
-pub fn content_box(x: f32, y: f32, w: f32, h: f32, is_root: bool) -> SrcBox {
-    if is_root {
-        SrcBox { x, y, w, h }
-    } else {
-        let header = if h > 18.0 { 14.0 } else { 0.0 };
-        SrcBox {
-            x,
-            y: y + header,
-            w,
-            h: (h - header).max(0.0),
-        }
-    }
-}
-
-pub fn map_child_rect(
-    child_x: f32,
-    child_y: f32,
-    child_w: f32,
-    child_h: f32,
-    src: SrcBox,
-    dest: Rect,
-) -> Option<Rect> {
-    if src.w <= 0.0 || src.h <= 0.0 || dest.width == 0 || dest.height == 0 {
-        return None;
-    }
-    let dw = dest.width as f32;
-    let dh = dest.height as f32;
-    let x0 = dest.x as f32 + ((child_x - src.x) / src.w * dw).round();
-    let x1 = dest.x as f32 + ((child_x + child_w - src.x) / src.w * dw).round();
-    let y0 = dest.y as f32 + ((child_y - src.y) / src.h * dh).round();
-    let y1 = dest.y as f32 + ((child_y + child_h - src.y) / src.h * dh).round();
-    let left = x0.max(dest.x as f32).min(dest.right() as f32) as u16;
-    let right = x1.max(dest.x as f32).min(dest.right() as f32) as u16;
-    let top = y0.max(dest.y as f32).min(dest.bottom() as f32) as u16;
-    let bottom = y1.max(dest.y as f32).min(dest.bottom() as f32) as u16;
-    if right <= left || bottom <= top {
-        return None;
-    }
-    Some(Rect::new(left, top, right - left, bottom - top))
 }
 
 pub fn ascii_label(text: &str) -> String {
@@ -114,6 +58,23 @@ pub fn fill_rect(buf: &mut Buffer, clip: Rect, rect: Rect, ch: char, style: Styl
     }
 }
 
+fn draw_top_label(
+    buf: &mut Buffer,
+    clip: Rect,
+    area: Rect,
+    label: &str,
+    style: Style,
+) {
+    if area.width < 4 || label.is_empty() {
+        return;
+    }
+    let clean = ascii_label(label);
+    let avail = (area.width - 2) as usize;
+    for (i, ch) in clean.chars().take(avail).enumerate() {
+        put_cell(buf, clip, area.x + 1 + i as u16, area.y, ch, style);
+    }
+}
+
 pub fn draw_dir_box(
     buf: &mut Buffer,
     clip: Rect,
@@ -133,53 +94,36 @@ pub fn draw_dir_box(
         Style::default().fg(DIR_BORDER).bg(DIR_BG),
     );
     if area.width < 2 || area.height < 2 {
-        let ch = if area.width == 1 && area.height == 1 {
-            '+'
-        } else if area.width == 1 {
-            '|'
-        } else {
-            '-'
-        };
-        let style = if selected {
-            Style::default().fg(TEXT).bg(ACCENT)
-        } else {
-            Style::default().fg(DIR_BORDER).bg(DIR_BG)
-        };
-        fill_rect(buf, clip, area, ch, style);
         return None;
     }
     let x0 = area.x;
     let y0 = area.y;
     let x1 = area.right() - 1;
     let y1 = area.bottom() - 1;
+    let edge_style = Style::default().fg(DIR_BORDER).bg(DIR_BG);
     let top_style = if selected {
         Style::default().fg(TEXT).bg(ACCENT)
     } else {
         Style::default().fg(DIR_BORDER).bg(DIR_BG)
     };
-    let edge_style = Style::default().fg(DIR_BORDER).bg(DIR_BG);
-    for x in x0..=x1 {
-        let ch = if x == x0 || x == x1 { '+' } else { '-' };
-        put_cell(buf, clip, x, y0, ch, top_style);
-        let bottom_ch = if x == x0 || x == x1 { '+' } else { '-' };
-        put_cell(buf, clip, x, y1, bottom_ch, edge_style);
+    put_cell(buf, clip, x0, y0, '┌', top_style);
+    put_cell(buf, clip, x1, y0, '┐', top_style);
+    put_cell(buf, clip, x0, y1, '└', edge_style);
+    put_cell(buf, clip, x1, y1, '┘', edge_style);
+    for x in x0 + 1..x1 {
+        put_cell(buf, clip, x, y0, '─', top_style);
+        put_cell(buf, clip, x, y1, '─', edge_style);
     }
     for y in y0 + 1..y1 {
-        put_cell(buf, clip, x0, y, '|', edge_style);
-        put_cell(buf, clip, x1, y, '|', edge_style);
+        put_cell(buf, clip, x0, y, '│', edge_style);
+        put_cell(buf, clip, x1, y, '│', edge_style);
     }
-    if area.width >= 4 && !label.is_empty() {
-        let clean = ascii_label(label);
-        let avail = (area.width - 2) as usize;
-        let title_style = if selected {
-            top_style
-        } else {
-            Style::default().fg(DIR_TITLE).bg(DIR_BG)
-        };
-        for (i, ch) in clean.chars().take(avail).enumerate() {
-            put_cell(buf, clip, x0 + 1 + i as u16, y0, ch, title_style);
-        }
-    }
+    let title_style = if selected {
+        Style::default().fg(TEXT).bg(ACCENT)
+    } else {
+        Style::default().fg(DIR_TITLE).bg(DIR_BG)
+    };
+    draw_top_label(buf, clip, area, label, title_style);
     if area.width >= 3 && area.height >= 3 {
         Some(Rect::new(x0 + 1, y0 + 1, area.width - 2, area.height - 2))
     } else {
@@ -187,43 +131,108 @@ pub fn draw_dir_box(
     }
 }
 
-fn shade_char(node_idx: usize, x: u16, y: u16, density: u32) -> char {
-    let mut h = (node_idx as u32)
-        .wrapping_mul(0x9E37_79B1)
-        .wrapping_add((x as u32).wrapping_mul(0x85EB_CA6B))
-        .wrapping_add((y as u32).wrapping_mul(0xC2B2_AE35));
-    h ^= h >> 13;
-    h = h.wrapping_mul(0x5BD1_E995);
-    h ^= h >> 15;
-    let roll = h % 100;
-    if density >= 60 {
-        if roll < 42 {
-            '#'
-        } else if roll < 74 {
-            '='
-        } else if roll < 92 {
-            '-'
-        } else {
-            ':'
-        }
-    } else if density >= 25 {
-        if roll < 24 {
-            '#'
-        } else if roll < 56 {
-            '='
-        } else if roll < 84 {
-            '-'
-        } else {
-            ':'
-        }
-    } else if roll < 10 {
-        '#'
-    } else if roll < 30 {
-        '='
-    } else if roll < 66 {
-        '-'
+fn source_line_style(line: &str, bg: Color) -> Style {
+    let trimmed = line.trim_start();
+    let color = if trimmed.starts_with("//")
+        || trimmed.starts_with('#')
+        || trimmed.starts_with("/*")
+        || trimmed.starts_with('*')
+        || trimmed.starts_with("--")
+    {
+        Color::Rgb(0x6E, 0x74, 0x84)
+    } else if trimmed.starts_with("\"") || trimmed.starts_with('\'') {
+        Color::Rgb(0xA1, 0xA8, 0x9E)
+    } else if trimmed.starts_with("fn ")
+        || trimmed.starts_with("pub ")
+        || trimmed.starts_with("struct ")
+        || trimmed.starts_with("enum ")
+        || trimmed.starts_with("impl ")
+        || trimmed.starts_with("void ")
+        || trimmed.starts_with("int ")
+        || trimmed.starts_with("const ")
+        || trimmed.starts_with("static ")
+    {
+        Color::Rgb(0x9C, 0xAB, 0xC4)
     } else {
-        ':'
+        Color::Rgb(0xC6, 0xCB, 0xD8)
+    };
+    Style::default().fg(color).bg(bg)
+}
+
+fn draw_file_content(
+    buf: &mut Buffer,
+    clip: Rect,
+    inner: Rect,
+    node: &FileNode,
+    lines: &[String],
+    tint: Color,
+    selected: bool,
+    zoom: f32,
+) {
+    let w = inner.width as usize;
+    let h = inner.height as usize;
+    if w == 0 || h == 0 {
+        return;
+    }
+    let bg = if selected {
+        Color::Rgb(0x22, 0x25, 0x2E)
+    } else {
+        FILE_BG
+    };
+    let blank_style = Style::default().fg(tint).bg(bg);
+    let zoomed = (zoom >= 1.8 || selected) && h >= 4 && w >= 14 && !lines.is_empty();
+    if zoomed {
+        for row in 0..h {
+            let y = inner.y + row as u16;
+            fill_rect(
+                buf,
+                clip,
+                Rect::new(inner.x, y, inner.width, 1),
+                ' ',
+                blank_style,
+            );
+            if let Some(line) = lines.get(row) {
+                let clean = ascii_label(line.trim_end());
+                let style = source_line_style(line, bg);
+                for (i, ch) in clean.chars().take(w).enumerate() {
+                    put_cell(buf, clip, inner.x + i as u16, y, ch, style);
+                }
+            }
+        }
+        return;
+    }
+    let total = (node.code_lines + node.comment_lines + node.blank_lines).max(1) as f32;
+    let code_ratio = node.code_lines as f32 / total;
+    let max_cols = (node.max_line_cols as f32).clamp(16.0, 120.0);
+    let base_frac = (0.25 + 0.55 * (max_cols / 120.0)) * (0.55 + 0.45 * code_ratio);
+    let hair_style = Style::default().fg(tint).bg(bg);
+    for row in 0..h {
+        let y = inner.y + row as u16;
+        fill_rect(
+            buf,
+            clip,
+            Rect::new(inner.x, y, inner.width, 1),
+            ' ',
+            blank_style,
+        );
+        let indent = if row % 4 == 0 && w > 4 { 1 } else { 0 };
+        let avail = w.saturating_sub(indent);
+        if avail == 0 {
+            continue;
+        }
+        let jitter = (row % 5) as f32 * 0.03;
+        let frac = (base_frac - jitter).clamp(0.18, 0.92);
+        let len = ((avail as f32 * frac).round() as usize).max(1).min(avail);
+        for i in 0..len {
+            put_cell(
+                buf,
+                clip,
+                inner.x + indent as u16 + i as u16,
+                y,
+                '─',
+                hair_style,
+            );
+        }
     }
 }
 
@@ -231,22 +240,55 @@ pub fn draw_file_tile(
     buf: &mut Buffer,
     clip: Rect,
     rect: Rect,
-    node_idx: usize,
-    density: u32,
+    header: &str,
     tint: Color,
     selected: bool,
+    zoom: f32,
+    node: &FileNode,
+    lines: &[String],
 ) {
     let area = rect.intersection(clip);
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let fg = if selected { TEXT } else { tint };
-    let bg = if selected { ACCENT } else { FILE_BG };
-    let style = Style::default().fg(fg).bg(bg);
-    for y in area.y..area.bottom() {
-        for x in area.x..area.right() {
-            let ch = shade_char(node_idx, x, y, density);
-            put_cell(buf, clip, x, y, ch, style);
-        }
+    let bg = if selected {
+        Color::Rgb(0x22, 0x25, 0x2E)
+    } else {
+        FILE_BG
+    };
+    fill_rect(
+        buf,
+        clip,
+        area,
+        ' ',
+        Style::default().fg(tint).bg(bg),
+    );
+    if area.width < 2 || area.height < 2 {
+        return;
+    }
+    let x0 = area.x;
+    let y0 = area.y;
+    let x1 = area.right() - 1;
+    let y1 = area.bottom() - 1;
+    let border = if selected { TEXT } else { FILE_BORDER };
+    let edge_style = Style::default().fg(border).bg(bg);
+    let top_style = Style::default().fg(if selected { TEXT } else { tint }).bg(bg);
+    put_cell(buf, clip, x0, y0, '┌', top_style);
+    put_cell(buf, clip, x1, y0, '┐', top_style);
+    put_cell(buf, clip, x0, y1, '└', edge_style);
+    put_cell(buf, clip, x1, y1, '┘', edge_style);
+    for x in x0 + 1..x1 {
+        put_cell(buf, clip, x, y0, '─', top_style);
+        put_cell(buf, clip, x, y1, '─', edge_style);
+    }
+    for y in y0 + 1..y1 {
+        put_cell(buf, clip, x0, y, '│', edge_style);
+        put_cell(buf, clip, x1, y, '│', edge_style);
+    }
+    let header_style = Style::default().fg(if selected { TEXT } else { tint }).bg(bg);
+    draw_top_label(buf, clip, area, header, header_style);
+    if area.width >= 3 && area.height >= 3 {
+        let inner = Rect::new(x0 + 1, y0 + 1, area.width - 2, area.height - 2);
+        draw_file_content(buf, clip, inner, node, lines, tint, selected, zoom);
     }
 }

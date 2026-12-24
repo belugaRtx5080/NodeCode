@@ -273,7 +273,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v2.3.0")
+            .with_title("NodeCode v2.4.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

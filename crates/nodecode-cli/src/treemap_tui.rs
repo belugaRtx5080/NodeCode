@@ -1,13 +1,15 @@
 use crate::app::{App, TileHit};
+use crate::camera::Camera;
 use crate::ffi::{fmt_size_spaced, FileNode};
+use crate::source::cached_lines;
 use crate::theme::BG_VIEW;
 use crate::tile_render::{
-    ascii_label, content_box, default_tint, draw_dir_box, draw_file_tile, fill_rect,
-    language_tint, map_child_rect, SrcBox,
+    ascii_label, default_tint, draw_dir_box, draw_file_tile, fill_rect, language_tint,
 };
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
+use std::collections::HashMap;
 
 struct MapRenderer<'a> {
     buf: &'a mut Buffer,
@@ -21,6 +23,29 @@ struct MapRenderer<'a> {
     selected: usize,
     root_path: &'a str,
     tiles: Vec<TileHit>,
+    camera: Camera,
+    source_cache: &'a mut HashMap<String, Vec<String>>,
+}
+
+fn map_world_rect(x: f32, y: f32, w: f32, h: f32, clip: Rect, camera: &Camera) -> Option<Rect> {
+    let (vx, vy, vw, vh) = camera.view_rect();
+    if vw <= 0.0 || vh <= 0.0 {
+        return None;
+    }
+    let cw = clip.width as f32;
+    let ch = clip.height as f32;
+    let sx0 = clip.x as f32 + ((x - vx) / vw) * cw;
+    let sy0 = clip.y as f32 + ((y - vy) / vh) * ch;
+    let sx1 = clip.x as f32 + ((x + w - vx) / vw) * cw;
+    let sy1 = clip.y as f32 + ((y + h - vy) / vh) * ch;
+    let left = sx0.max(clip.x as f32).min(clip.right() as f32).round() as u16;
+    let right = sx1.max(clip.x as f32).min(clip.right() as f32).round() as u16;
+    let top = sy0.max(clip.y as f32).min(clip.bottom() as f32).round() as u16;
+    let bottom = sy1.max(clip.y as f32).min(clip.bottom() as f32).round() as u16;
+    if right <= left || bottom <= top {
+        return None;
+    }
+    Some(Rect::new(left, top, right - left, bottom - top))
 }
 
 impl<'a> MapRenderer<'a> {
@@ -44,31 +69,18 @@ impl<'a> MapRenderer<'a> {
         if !self.has_match.get(focused).copied().unwrap_or(false) {
             return;
         }
-        let selected = focused == self.selected;
-        let label = self.dir_label(focused);
-        let matched = self.matched.get(focused).copied().unwrap_or(false);
-        let inner = draw_dir_box(self.buf, self.clip, self.clip, &label, selected);
-        if matched {
-            let hit = if self.clip.height >= 2 {
-                Rect::new(self.clip.x, self.clip.y, self.clip.width, 1)
-            } else {
-                self.clip
-            };
-            self.tiles.push(TileHit {
-                node_idx: focused,
-                rect: hit,
-            });
-        }
-        if let Some(inner) = inner {
-            let src = {
-                let node = &self.nodes[focused];
-                content_box(node.x, node.y, node.w, node.h, focused == 0)
-            };
-            self.render_children(focused, src, inner, 0);
-        }
+        self.render_dir(focused, 0);
     }
 
-    fn render_dir(&mut self, idx: usize, rect: Rect, depth: usize) {
+    fn render_dir(&mut self, idx: usize, depth: usize) {
+        if depth > 64 {
+            return;
+        }
+        let node = self.nodes[idx];
+        let Some(rect) = map_world_rect(node.x, node.y, node.w, node.h, self.clip, &self.camera)
+        else {
+            return;
+        };
         let selected = idx == self.selected;
         let label = self.dir_label(idx);
         let matched = self.matched.get(idx).copied().unwrap_or(false);
@@ -84,56 +96,63 @@ impl<'a> MapRenderer<'a> {
                 rect: hit,
             });
         }
-        if let Some(inner) = inner {
-            let src = {
-                let node = &self.nodes[idx];
-                content_box(node.x, node.y, node.w, node.h, idx == 0)
-            };
-            self.render_children(idx, src, inner, depth + 1);
+        if inner.is_some() {
+            self.render_children(idx, depth + 1);
         }
     }
 
-    fn render_file(&mut self, idx: usize, rect: Rect) {
-        let (density, tint, selected) = {
-            let node = &self.nodes[idx];
-            let total = node.code_lines + node.comment_lines + node.blank_lines;
-            let density = if total > 0 {
-                ((node.code_lines * 100) / total) as u32
-            } else {
-                0
-            };
-            let tint = self
-                .lang_colors
-                .get(node.lang_idx as usize)
-                .copied()
-                .unwrap_or_else(default_tint);
-            (density, tint, idx == self.selected)
+    fn render_file(&mut self, idx: usize) {
+        let node = self.nodes[idx];
+        let Some(rect) = map_world_rect(node.x, node.y, node.w, node.h, self.clip, &self.camera)
+        else {
+            return;
         };
-        draw_file_tile(self.buf, self.clip, rect, idx, density, tint, selected);
+        let selected = idx == self.selected;
+        let tint = self
+            .lang_colors
+            .get(node.lang_idx as usize)
+            .copied()
+            .unwrap_or_else(default_tint);
+        let header = format!(
+            " {} {} ",
+            ascii_label(&node.name_str()),
+            fmt_size_spaced(node.bytes)
+        );
+        let wants_source =
+            (self.camera.zoom >= 1.8 || selected) && rect.width >= 14 && rect.height >= 5;
+        let path = node.path_str();
+        let lines: &[String] = if wants_source {
+            cached_lines(self.source_cache, &path)
+        } else {
+            &[]
+        };
+        draw_file_tile(
+            self.buf,
+            self.clip,
+            rect,
+            &header,
+            tint,
+            selected,
+            self.camera.zoom,
+            &node,
+            lines,
+        );
         self.tiles.push(TileHit {
             node_idx: idx,
             rect,
         });
     }
 
-    fn render_children(&mut self, parent: usize, src: SrcBox, dest: Rect, depth: usize) {
-        if depth > 64 || dest.width == 0 || dest.height == 0 {
-            return;
-        }
+    fn render_children(&mut self, parent: usize, depth: usize) {
         let mut child = self.first_child.get(parent).copied().unwrap_or(usize::MAX);
         while child != usize::MAX {
             let next = self.next_sibling.get(child).copied().unwrap_or(usize::MAX);
             if self.has_match.get(child).copied().unwrap_or(false) {
-                let (is_dir, cx, cy, cw, ch) = {
-                    let node = &self.nodes[child];
-                    (node.is_dir, node.x, node.y, node.w, node.h)
-                };
-                if let Some(rect) = map_child_rect(cx, cy, cw, ch, src, dest) {
-                    if is_dir {
-                        self.render_dir(child, rect, depth);
-                    } else {
-                        self.render_file(child, rect);
-                    }
+                let is_dir = self.nodes[child].is_dir;
+                if is_dir {
+                    self.render_dir(child, depth);
+                } else {
+                    self.render_file(child);
                 }
             }
             child = next;
@@ -155,13 +174,6 @@ pub fn draw_map(buf: &mut Buffer, area: Rect, app: &mut App) {
     );
     if area.width < 2 || area.height < 2 {
         return;
-    }
-    let dims = (area.width, area.height);
-    if app.layout_dims != dims {
-        app.index.reset_layout_coords();
-        app.index
-            .compute_layout(area.width as f32 * 8.0, area.height as f32 * 16.0);
-        app.layout_dims = dims;
     }
     let nodes = app.index.nodes_slice();
     if nodes.is_empty() {
@@ -199,6 +211,8 @@ pub fn draw_map(buf: &mut Buffer, area: Rect, app: &mut App) {
             selected: app.selected_node,
             root_path: &app.root_path,
             tiles: Vec::new(),
+            camera: app.camera,
+            source_cache: &mut app.source_cache,
         };
         renderer.render_focus(focused);
         renderer.tiles

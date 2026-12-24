@@ -1,6 +1,8 @@
 mod app;
+mod camera;
 mod ffi;
 mod navigation;
+mod source;
 mod theme;
 mod tile_render;
 mod treemap_tui;
@@ -8,6 +10,7 @@ mod ui;
 mod ui_panels;
 
 use app::App;
+use camera::{WORLD_H, WORLD_W};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::execute;
 use crossterm::terminal::{
@@ -43,16 +46,32 @@ fn handle_key(app: &mut App, key: KeyEvent) {
         app.running = false;
         return;
     }
+    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
     match key.code {
         KeyCode::Char('q') => app.running = false,
         KeyCode::Char('/') => app.open_search(),
-        KeyCode::Char('h') | KeyCode::Left => app.move_tile(-1, 0),
-        KeyCode::Char('l') | KeyCode::Right => app.move_tile(1, 0),
-        KeyCode::Char('k') | KeyCode::Up => app.move_tile(0, -1),
-        KeyCode::Char('j') | KeyCode::Down => app.move_tile(0, 1),
-        KeyCode::Enter => app.drill_down(),
-        KeyCode::Backspace => app.step_up(),
+        KeyCode::Char('+') | KeyCode::Char('=') => app.zoom_in(),
+        KeyCode::Char('-') | KeyCode::Char('_') => app.zoom_out(),
+        KeyCode::Char('w') | KeyCode::Char('W') => app.pan_camera(0.0, -1.0),
+        KeyCode::Char('s') | KeyCode::Char('S') => app.pan_camera(0.0, 1.0),
+        KeyCode::Char('a') | KeyCode::Char('A') => app.pan_camera(-1.0, 0.0),
+        KeyCode::Char('d') | KeyCode::Char('D') => app.pan_camera(1.0, 0.0),
+        KeyCode::Char('h') => app.move_tile(-1, 0),
+        KeyCode::Char('l') => app.move_tile(1, 0),
+        KeyCode::Char('k') => app.move_tile(0, -1),
+        KeyCode::Char('j') => app.move_tile(0, 1),
+        KeyCode::Left if shift => app.pan_camera(-1.0, 0.0),
+        KeyCode::Right if shift => app.pan_camera(1.0, 0.0),
+        KeyCode::Up if shift => app.pan_camera(0.0, -1.0),
+        KeyCode::Down if shift => app.pan_camera(0.0, 1.0),
+        KeyCode::Left => app.move_tile(-1, 0),
+        KeyCode::Right => app.move_tile(1, 0),
+        KeyCode::Up => app.move_tile(0, -1),
+        KeyCode::Down => app.move_tile(0, 1),
+        KeyCode::Enter => app.focus_selected(),
+        KeyCode::Backspace => app.zoom_out(),
         KeyCode::Tab => app.toggle_full_map(),
+        KeyCode::Home => app.reset_camera(),
         KeyCode::PageUp => app.scroll_metrics(-5),
         KeyCode::PageDown => app.scroll_metrics(5),
         KeyCode::Esc => app.clear_filter(),
@@ -73,7 +92,7 @@ fn main() -> io::Result<()> {
     index.scan(&path);
     index.telemetry.init_ms = init_ms;
     index.telemetry.total_ms += init_ms;
-    index.compute_layout(1280.0, 800.0);
+    index.compute_layout(WORLD_W, WORLD_H);
     let mut app = App::new(index);
     terminal.draw(|frame| ui::draw(frame, &mut app))?;
     while app.running {

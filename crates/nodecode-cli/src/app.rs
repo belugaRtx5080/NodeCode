@@ -1,6 +1,8 @@
+use crate::camera::Camera;
 use crate::ffi::{FileNode, ProjectIndex};
 use crate::navigation::pick_tile;
 use ratatui::layout::Rect;
+use std::collections::HashMap;
 
 #[derive(Clone, Copy)]
 pub struct TileHit {
@@ -16,7 +18,8 @@ pub struct App {
     pub first_child: Vec<usize>,
     pub next_sibling: Vec<usize>,
     pub tiles: Vec<TileHit>,
-    pub layout_dims: (u16, u16),
+    pub camera: Camera,
+    pub source_cache: HashMap<String, Vec<String>>,
     pub selected_node: usize,
     pub focused_dir: usize,
     pub search_mode: bool,
@@ -95,7 +98,8 @@ impl App {
             first_child,
             next_sibling,
             tiles: Vec::new(),
-            layout_dims: (0, 0),
+            camera: Camera::default(),
+            source_cache: HashMap::new(),
             selected_node: 0,
             focused_dir: 0,
             search_mode: false,
@@ -173,6 +177,39 @@ impl App {
             self.metrics_scroll = 0;
             self.rebuild_rows();
         }
+    }
+
+    pub fn focus_selected(&mut self) {
+        let len = self.index.nodes_slice().len();
+        if self.selected_node >= len {
+            return;
+        }
+        let node = self.index.nodes_slice()[self.selected_node];
+        if node.is_dir {
+            self.drill_down();
+        }
+        self.camera.focus_node(&node);
+    }
+
+    pub fn zoom_in(&mut self) {
+        self.camera.zoom_by(1.4);
+    }
+
+    pub fn zoom_out(&mut self) {
+        if self.camera.zoom > 1.01 {
+            self.camera.zoom_by(1.0 / 1.4);
+        } else {
+            self.step_up();
+            self.camera.reset();
+        }
+    }
+
+    pub fn pan_camera(&mut self, dx: f32, dy: f32) {
+        self.camera.pan(dx, dy);
+    }
+
+    pub fn reset_camera(&mut self) {
+        self.camera.reset();
     }
 
     pub fn step_up(&mut self) {

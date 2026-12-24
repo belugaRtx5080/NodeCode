@@ -109,7 +109,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     };
     let mut spans = vec![
         Span::styled(
-            " NodeCode TUI v2.0.0 ",
+            " NodeCode TUI v2.4.0 ",
             Style::default()
                 .fg(TEXT)
                 .bg(ACCENT)
@@ -153,9 +153,9 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         ))
     } else {
         let hints = if app.full_map {
-            " Arrows/hjkl select tile  |  Enter zoom  |  Backspace up  |  Tab split view  |  / filter  |  q quit"
+            " Arrows/hjkl select  |  +/- zoom  |  WASD/Shift+Arrows pan  |  Enter focus  |  Backspace out  |  Tab split  |  / filter  |  q quit"
         } else {
-            " Arrows/hjkl select tile  |  Enter zoom  |  Backspace up  |  Tab full map  |  / filter  |  PgUp/PgDn metrics  |  q quit"
+            " Arrows/hjkl select  |  +/- zoom  |  WASD/Shift+Arrows pan  |  Enter focus  |  Backspace out  |  Tab full map  |  PgUp/PgDn metrics  |  q quit"
         };
         Line::from(Span::styled(hints, Style::default().fg(MUTED)))
     };
