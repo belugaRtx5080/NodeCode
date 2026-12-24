@@ -239,3 +239,39 @@ pub fn draw_code_grid(
         draw_overview_strips(painter, content, node, stats);
     }
 }
+
+pub fn draw_text_overlay(
+    painter: &Painter,
+    content: Rect,
+    node: &FileNode,
+    zoom: f32,
+    lines: &[String],
+    stats: &mut DrawStats,
+) {
+    if content.width() <= 1.0 || content.height() <= 1.0 || zoom <= 0.0 || lines.is_empty() {
+        return;
+    }
+    let actual_total = node.total_lines.max(lines.len() as u32) as usize;
+    let total = actual_total.clamp(1, MAX_GRID_LINES);
+    let max_cols = (node.max_line_cols as usize).max(16);
+    let plan = if node.grid_cols > 0 && node.grid_rows_per_col > 0 {
+        GridPlan {
+            cols: node.grid_cols as usize,
+            rows_per_col: node.grid_rows_per_col as usize,
+            line_h: node.grid_line_h * zoom,
+            col_w: node.grid_col_w * zoom,
+        }
+    } else {
+        plan_grid(content, total, max_cols)
+    };
+    let digits = digit_count(total);
+    let text_cols = (max_cols as f32).clamp(20.0, 120.0);
+    let chars = text_cols + digits as f32 + 1.0 + 0.5;
+    let char_w = plan.col_w / chars;
+    let font_size = (plan.line_h * 0.82).min(char_w / 0.60);
+    if font_size >= 6.0 {
+        draw_text_grid(
+            painter, content, &plan, total, lines, char_w, font_size, digits, stats,
+        );
+    }
+}

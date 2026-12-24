@@ -1,9 +1,10 @@
 [package]
 name = "nodecode"
-version = "2.6.0"
+version = "2.7.0"
 edition = "2021"
 
 [dependencies]
-eframe = "0.31.1"
+eframe = { version = "0.31.1", features = ["wgpu"] }
 egui = "0.31.1"
 glow = "0.16.0"
+bytemuck = { version = "1", features = ["derive"] }

@@ -10,6 +10,7 @@ mod compare;
 mod compare_sidebar;
 mod compare_view;
 mod ffi;
+mod gpu_canvas;
 mod graphics;
 mod header;
 mod inspector;
@@ -23,6 +24,7 @@ mod profiler;
 mod profiler_overlay;
 mod profiler_widgets;
 mod render2d;
+mod render2d_gpu;
 mod render3d;
 mod source;
 mod theme;
@@ -72,7 +74,18 @@ impl NodeCodeApp {
             progress: Arc::new(PrepProgress::default()),
             window_init_ms,
         };
-        app.panels.gpu_info = graphics::detect_gpu(cc.gl.as_ref());
+        let gpu_ready = match cc.wgpu_render_state.as_ref() {
+            Some(rs) => {
+                let info = rs.adapter.get_info();
+                app.panels.gpu_info = format!("WGPU | {} | {}", info.vendor, info.name);
+                gpu_canvas::install(rs)
+            }
+            None => {
+                app.panels.gpu_info = graphics::detect_gpu(cc.gl.as_ref());
+                false
+            }
+        };
+        app.viewport.gpu_enabled = gpu_ready;
         app.trigger_scan(initial_path);
         app
     }
@@ -266,7 +279,7 @@ fn main() -> eframe::Result<()> {
     let start_ms = unsafe { now_ms() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("NodeCode v2.6.0")
+            .with_title("NodeCode v2.7.0")
             .with_inner_size([1440.0, 900.0]),
         ..Default::default()
     };

@@ -1,4 +1,4 @@
-use crate::app::{App, TileHit};
+use crate::app::{in_focus_subtree, App, TileHit};
 use crate::camera::Camera;
 use crate::ffi::{fmt_size_spaced, FileNode};
 use crate::source::cached_lines;
@@ -15,10 +15,8 @@ struct MapRenderer<'a> {
     buf: &'a mut Buffer,
     clip: Rect,
     nodes: &'a [FileNode],
-    matched: &'a [bool],
-    has_match: Vec<bool>,
-    first_child: &'a [usize],
-    next_sibling: &'a [usize],
+    has_match: &'a [bool],
+    has_filter: bool,
     lang_colors: &'a [Color],
     selected: usize,
     root_path: &'a str,
@@ -65,17 +63,22 @@ impl<'a> MapRenderer<'a> {
         format!(" {}/ {} ", ascii_label(&name), fmt_size_spaced(node.bytes))
     }
 
-    fn render_focus(&mut self, focused: usize) {
-        if !self.has_match.get(focused).copied().unwrap_or(false) {
-            return;
-        }
-        self.render_dir(focused, 0);
+    fn allowed(&self, idx: usize) -> bool {
+        !self.has_filter || self.has_match.get(idx).copied().unwrap_or(false)
     }
 
-    fn render_dir(&mut self, idx: usize, depth: usize) {
-        if depth > 64 {
+    fn render_node(&mut self, idx: usize) {
+        if idx >= self.nodes.len() || !self.allowed(idx) {
             return;
         }
+        if self.nodes[idx].is_dir {
+            self.render_dir(idx);
+        } else {
+            self.render_file(idx);
+        }
+    }
+
+    fn render_dir(&mut self, idx: usize) {
         let node = self.nodes[idx];
         let Some(rect) = map_world_rect(node.x, node.y, node.w, node.h, self.clip, &self.camera)
         else {
@@ -83,22 +86,16 @@ impl<'a> MapRenderer<'a> {
         };
         let selected = idx == self.selected;
         let label = self.dir_label(idx);
-        let matched = self.matched.get(idx).copied().unwrap_or(false);
-        let inner = draw_dir_box(self.buf, self.clip, rect, &label, selected);
-        if matched {
-            let hit = if rect.height >= 2 {
-                Rect::new(rect.x, rect.y, rect.width, 1)
-            } else {
-                rect
-            };
-            self.tiles.push(TileHit {
-                node_idx: idx,
-                rect: hit,
-            });
-        }
-        if inner.is_some() {
-            self.render_children(idx, depth + 1);
-        }
+        draw_dir_box(self.buf, self.clip, rect, &label, selected);
+        let hit = if rect.height >= 2 {
+            Rect::new(rect.x, rect.y, rect.width, 1)
+        } else {
+            rect
+        };
+        self.tiles.push(TileHit {
+            node_idx: idx,
+            rect: hit,
+        });
     }
 
     fn render_file(&mut self, idx: usize) {
@@ -143,21 +140,6 @@ impl<'a> MapRenderer<'a> {
         });
     }
 
-    fn render_children(&mut self, parent: usize, depth: usize) {
-        let mut child = self.first_child.get(parent).copied().unwrap_or(usize::MAX);
-        while child != usize::MAX {
-            let next = self.next_sibling.get(child).copied().unwrap_or(usize::MAX);
-            if self.has_match.get(child).copied().unwrap_or(false) {
-                let is_dir = self.nodes[child].is_dir;
-                if is_dir {
-                    self.render_dir(child, depth);
-                } else {
-                    self.render_file(child);
-                }
-            }
-            child = next;
-        }
-    }
 }
 
 pub fn draw_map(buf: &mut Buffer, area: Rect, app: &mut App) {
@@ -180,10 +162,11 @@ pub fn draw_map(buf: &mut Buffer, area: Rect, app: &mut App) {
         return;
     }
     let focused = app.focused_dir.min(nodes.len() - 1);
-    let tiles = {
-        let matched = &app.matched;
-        let mut has_match = vec![false; nodes.len()];
-        for (i, value) in matched.iter().enumerate().take(nodes.len()) {
+    let has_filter = !app.search_query.trim().is_empty();
+    let mut has_match: Vec<bool> = Vec::new();
+    if has_filter {
+        has_match = vec![false; nodes.len()];
+        for (i, value) in app.matched.iter().enumerate().take(nodes.len()) {
             has_match[i] = *value;
         }
         for i in (1..nodes.len()).rev() {
@@ -194,6 +177,42 @@ pub fn draw_map(buf: &mut Buffer, area: Rect, app: &mut App) {
                 }
             }
         }
+    }
+    if has_filter && !has_match.get(focused).copied().unwrap_or(false) {
+        return;
+    }
+    let (vx, vy, vw, vh) = app.camera.view_rect();
+    if vw <= 0.0 || vh <= 0.0 {
+        return;
+    }
+    let scale_x = area.width as f32 / vw;
+    let scale_y = area.height as f32 / vh;
+    let mut query_buf = std::mem::take(&mut app.query_buf);
+    if query_buf.len() < 4096 {
+        query_buf.resize(4096, 0);
+    }
+    let found = app
+        .index
+        .query_visible(vx, vy, vw, vh, scale_x, scale_y, &mut query_buf);
+    let mut candidates: Vec<usize> = Vec::with_capacity(found + 1);
+    for &raw in &query_buf[..found] {
+        let idx = raw as usize;
+        if idx == 0 || idx >= nodes.len() {
+            continue;
+        }
+        if !in_focus_subtree(nodes, idx, focused) {
+            continue;
+        }
+        if has_filter && !has_match.get(idx).copied().unwrap_or(false) {
+            continue;
+        }
+        candidates.push(idx);
+    }
+    if !candidates.contains(&focused) && in_focus_subtree(nodes, focused, focused) {
+        candidates.push(focused);
+    }
+    candidates.sort_unstable();
+    let tiles = {
         let lang_end = app.index.lang_count.min(app.index.langs.len());
         let lang_colors: Vec<Color> = app.index.langs[..lang_end]
             .iter()
@@ -203,10 +222,8 @@ pub fn draw_map(buf: &mut Buffer, area: Rect, app: &mut App) {
             buf,
             clip: area,
             nodes,
-            matched,
-            has_match,
-            first_child: &app.first_child,
-            next_sibling: &app.next_sibling,
+            has_match: &has_match,
+            has_filter,
             lang_colors: &lang_colors,
             selected: app.selected_node,
             root_path: &app.root_path,
@@ -214,8 +231,11 @@ pub fn draw_map(buf: &mut Buffer, area: Rect, app: &mut App) {
             camera: app.camera,
             source_cache: &mut app.source_cache,
         };
-        renderer.render_focus(focused);
+        for idx in candidates {
+            renderer.render_node(idx);
+        }
         renderer.tiles
     };
+    app.query_buf = query_buf;
     app.tiles = tiles;
 }

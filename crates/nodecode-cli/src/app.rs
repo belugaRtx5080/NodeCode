@@ -15,11 +15,10 @@ pub struct App {
     pub root_path: String,
     pub rows: Vec<usize>,
     pub matched: Vec<bool>,
-    pub first_child: Vec<usize>,
-    pub next_sibling: Vec<usize>,
     pub tiles: Vec<TileHit>,
     pub camera: Camera,
     pub source_cache: HashMap<String, Vec<String>>,
+    pub query_buf: Vec<u32>,
     pub selected_node: usize,
     pub focused_dir: usize,
     pub search_mode: bool,
@@ -71,35 +70,21 @@ pub fn node_depth(nodes: &[FileNode], idx: usize) -> usize {
 
 impl App {
     pub fn new(index: Box<ProjectIndex>) -> Self {
-        let node_count = index.nodes_slice().len();
         let root_path = index
             .nodes_slice()
             .first()
             .map(|n| n.path_str())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| ".".to_string());
-        let mut first_child = vec![usize::MAX; node_count];
-        let mut next_sibling = vec![usize::MAX; node_count];
-        {
-            let nodes = index.nodes_slice();
-            for i in 1..node_count {
-                let parent = nodes[i].parent_idx as usize;
-                if parent < node_count && parent != i {
-                    next_sibling[i] = first_child[parent];
-                    first_child[parent] = i;
-                }
-            }
-        }
         let mut app = Self {
             index,
             root_path,
             rows: Vec::new(),
             matched: Vec::new(),
-            first_child,
-            next_sibling,
             tiles: Vec::new(),
             camera: Camera::default(),
             source_cache: HashMap::new(),
+            query_buf: Vec::new(),
             selected_node: 0,
             focused_dir: 0,
             search_mode: false,

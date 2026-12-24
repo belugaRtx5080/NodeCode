@@ -27,6 +27,17 @@ pub fn draw_directory_tile(
         Stroke::new(1.0_f32, stroke_col),
         StrokeKind::Middle,
     );
+    draw_directory_header(painter, node_rect, sw, sh, zoom, node);
+}
+
+pub fn draw_directory_header(
+    painter: &Painter,
+    node_rect: Rect,
+    sw: f32,
+    sh: f32,
+    zoom: f32,
+    node: &FileNode,
+) {
     let header_h = (DIR_HEADER_WORLD_H * zoom).clamp(0.0, sh);
     if sw >= 64.0 && sh >= 18.0 && header_h >= 8.0 {
         let header_rect = Rect::from_min_size(node_rect.min, Vec2::new(sw, header_h));

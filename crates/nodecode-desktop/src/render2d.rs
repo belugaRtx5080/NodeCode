@@ -21,6 +21,20 @@ pub fn draw_scene_2d(
     has_search: bool,
     stats: &mut DrawStats,
 ) -> (usize, Option<FileNode>) {
+    if state.gpu_enabled {
+        return crate::render2d_gpu::draw_scene_2d_gpu(
+            painter,
+            rect,
+            index,
+            state,
+            hover_pos,
+            click_pos,
+            double_click_pos,
+            query_lower,
+            has_search,
+            stats,
+        );
+    }
     let nodes = index.nodes_slice();
     let lang_count = index.lang_count.min(index.langs.len());
     let langs = &index.langs[..lang_count];

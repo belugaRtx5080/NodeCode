@@ -46,6 +46,7 @@ pub struct ViewportState {
     pub world_fitted: bool,
     pub layout_dirty: bool,
     pub query_buf: Vec<u32>,
+    pub gpu_enabled: bool,
 }
 
 impl Default for ViewportState {
@@ -79,6 +80,7 @@ impl Default for ViewportState {
             world_fitted: false,
             layout_dirty: false,
             query_buf: Vec::new(),
+            gpu_enabled: false,
         }
     }
 }
